@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>مدیریت هزینه‌ها</title>
+  <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" type="text/css" />
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+
+  <div class="app-container">
+    
+    <header class="app-header" style="display: flex; justify-content: space-between; align-items: center;">
+      <h2>🏢 هزینه‌های آپارتمان</h2>
+      <button id="adminToggleBtn" class="btn btn-secondary" style="padding: 5px 10px; font-size: 8pt;" onclick="toggleAdminMode()">🔒 ورود مدیر</button>
+    </header>
+
+    <div class="meta-info" style="justify-content: center; margin-bottom: 15px;">
+      <span class="badge date">جدول آنلاین (ابر)</span>
+      <span class="badge count">بدهکاران: <b id="debtCount">۰</b> نفر</span>
+      <span class="badge info" id="modeBadge">حالت: فقط خواندن</span>
+    </div>
+
+    <div class="guide-box">
+      <div><b>💡 راهنما:</b> برای ثبت پرداخت جزئی، روی دکمه 💵 کنار نام هر شخص کلیک کنید و مشخص کنید مبلغ واریزی از کدام بدهی کسر شود.</div>
+    </div>
+
+    <div class="scroll-hint">
+      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8l4 4-4 4M7 16l-4-4 4-4"/></svg>
+      برای دیدن بقیه ستون‌ها، جدول را بکشید
+      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l-4 4 4 4M17 16l4-4-4-4"/></svg>
+    </div>
+
+    <div class="table-wrapper">
+      <table>
+        <thead id="tableHead"></thead>
+        <tbody id="tbody"></tbody>
+        <tfoot id="tableFoot"></tfoot>
+      </table>
+    </div>
+
+    <div class="summary-bar">
+      <div class="sum-item success">
+        <span>✅ جمع پرداخت‌شده:</span>
+        <b id="sumPaidTotal">۰</b>
+      </div>
+      <div class="sum-item danger">
+        <span>❌ جمع مانده:</span>
+        <b id="grandTotal2">—</b>
+      </div>
+    </div>
+
+    <div class="toolbar" id="adminToolbar" style="display: none;">
+      <button class="btn btn-primary" onclick="window.print()">چاپ</button>
+      <button class="btn btn-info" onclick="backupData()">خروجی (Backup)</button>
+      <button class="btn btn-success" onclick="openResetPaidTotalModal()">صفر کردن جمع پرداخت‌شده</button>
+    </div>
+
+  </div>
+
+  <!-- ═══════════ پاپ‌آپ‌ها ═══════════ -->
+
+  <div id="loginModal" class="modal-overlay">
+    <div class="modal-content">
+      <div class="modal-header"><h3>🔐 ورود مدیر</h3><button class="close-btn" onclick="closeLoginModal()">&times;</button></div>
+      <div class="modal-body">
+        <p class="modal-desc" style="text-align: center; font-size: 10pt; margin-bottom: 15px;">لطفاً رمز عبور مدیر را وارد کنید:</p>
+        <div class="password-wrapper">
+          <button type="button" onclick="event.preventDefault(); togglePasswordVisibility();" class="eye-btn">
+            <svg id="eyeIcon" viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          </button>
+          <input type="password" id="adminPasswordInput" class="password-input" placeholder="****" onkeypress="if(event.key === 'Enter') confirmAdminLogin()">
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeLoginModal()">انصراف</button>
+        <button class="btn btn-primary" onclick="confirmAdminLogin()">ورود</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- پاپ‌آپ ثبت پرداخت جزئی (با منوی انتخاب بخش) -->
+  <div id="paymentModal" class="modal-overlay">
+    <div class="modal-content success-modal" style="border-top-color: #3b82f6;">
+      <div class="modal-header"><h3>💵 ثبت واریزی جدید</h3><button class="close-btn" onclick="closePaymentModal()">&times;</button></div>
+      <div class="modal-body">
+        <p class="modal-desc" style="text-align: center; font-size: 10pt; margin-bottom: 15px;" id="paymentPersonName">نام شخص</p>
+        
+        <div class="form-group">
+          <label>اول از کدام ستون کسر شود؟ <small style="color:#6b7280">(اگر مبلغ بیشتر بود، از ستون‌های بعدی کم می‌شود)</small></label>
+          <select id="paymentColumnSelect" class="form-control" style="padding: 8px; font-family: inherit;">
+            <!-- به صورت خودکار پر می‌شود -->
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>مبلغ واریزی (تومان):</label>
+          <input type="number" id="paymentAmountInput" class="form-control" placeholder="مثلاً: 500000" step="10000">
+        </div>
+        
+        <div class="form-group">
+          <label>تاریخ واریز:</label>
+          <input type="text" id="paymentDateInput" class="form-control" placeholder="مثلاً: ۱۴ آبان ۱۴۰۵">
+        </div>
+
+        <hr style="border: 0; border-top: 1px dashed #ddd; margin: 15px 0;">
+        
+        <label style="font-size: 9pt; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 5px;">تاریخچه واریزی‌های قبلی:</label>
+        <ul id="paymentHistoryList" class="reset-list" style="max-height: 120px; font-size: 9pt;"></ul>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closePaymentModal()">بستن</button>
+        <button class="btn btn-primary" onclick="confirmAddPayment()" style="background-color: #3b82f6;">ثبت واریزی</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="addPersonModal" class="modal-overlay">
+    <div class="modal-content success-modal">
+      <div class="modal-header"><h3>افزودن شخص جدید</h3><button class="close-btn" onclick="closeAddPersonModal()">&times;</button></div>
+      <div class="modal-body"><div class="form-group"><label>نام شخص یا واحد:</label><input type="text" id="newPersonName" class="form-control" placeholder="مثلاً: علی رضایی" onkeypress="if(event.key === 'Enter') confirmAddPerson()"></div></div>
+      <div class="modal-actions"><button class="btn btn-secondary" onclick="closeAddPersonModal()">انصراف</button><button class="btn btn-success" onclick="confirmAddPerson()">افزودن</button></div>
+    </div>
+  </div>
+
+  <div id="editPersonModal" class="modal-overlay">
+    <div class="modal-content warning-modal">
+      <div class="modal-header"><h3>ویرایش نام شخص</h3><button class="close-btn" onclick="closeEditPersonModal()">&times;</button></div>
+      <div class="modal-body">
+        <input type="hidden" id="editPersonId">
+        <div class="form-group">
+          <label>نام و نام خانوادگی جدید:</label>
+          <input type="text" id="editPersonName" class="form-control" onkeypress="if(event.key === 'Enter') confirmEditPerson()">
+        </div>
+      </div>
+      <div class="modal-actions"><button class="btn btn-secondary" onclick="closeEditPersonModal()">انصراف</button><button class="btn btn-warning" onclick="confirmEditPerson()">ذخیره تغییرات</button></div>
+    </div>
+  </div>
+
+  <div id="addColumnModal" class="modal-overlay">
+    <div class="modal-content success-modal">
+      <div class="modal-header"><h3 id="addColumnTitle">افزودن ستون جدید</h3><button class="close-btn" onclick="closeAddColumnModal()">&times;</button></div>
+      <div class="modal-body">
+        <div class="form-group"><label id="addColumnLabel">نام ستون:</label><input type="text" id="newColumnName" class="form-control" placeholder="مثلاً: تعمیرات" onkeypress="if(event.key === 'Enter') confirmAddColumn()"></div>
+        <div class="form-group"><label>مبلغ پیش‌فرض (تومان):</label><input type="number" id="newColumnAmount" class="form-control" value="0" step="10000" onkeypress="if(event.key === 'Enter') confirmAddColumn()"></div>
+      </div>
+      <div class="modal-actions"><button class="btn btn-secondary" onclick="closeAddColumnModal()">انصراف</button><button class="btn btn-success" onclick="confirmAddColumn()">افزودن</button></div>
+    </div>
+  </div>
+
+  <div id="deletePersonModal" class="modal-overlay">
+    <div class="modal-content danger-modal">
+      <div class="modal-header"><h3>حذف شخص</h3><button class="close-btn" onclick="closeDeletePersonModal()">&times;</button></div>
+      <div class="modal-body text-center"><div class="danger-icon">⚠️</div><p class="danger-title">آیا از حذف این شخص مطمئن هستید؟</p><p class="danger-sub" id="deletePersonName"></p></div>
+      <div class="modal-actions"><button class="btn btn-secondary" onclick="closeDeletePersonModal()">انصراف</button><button class="btn btn-danger" onclick="confirmDeletePerson()">بله</button></div>
+    </div>
+  </div>
+
+  <div id="deleteColumnModal" class="modal-overlay">
+    <div class="modal-content danger-modal">
+      <div class="modal-header"><h3>حذف ستون</h3><button class="close-btn" onclick="closeDeleteColumnModal()">&times;</button></div>
+      <div class="modal-body text-center"><div class="danger-icon">⚠️</div><p class="danger-title">آیا از حذف این ستون مطمئن هستید؟</p><p class="danger-sub" id="deleteColumnName">این عملیات برای همه افراد اعمال می‌شود.</p></div>
+      <div class="modal-actions"><button class="btn btn-secondary" onclick="closeDeleteColumnModal()">انصراف</button><button class="btn btn-danger" onclick="confirmDeleteColumn()">بله</button></div>
+    </div>
+  </div>
+
+  <div id="resetPaidTotalModal" class="modal-overlay">
+    <div class="modal-content success-modal" style="border-top-color: #10b981;">
+      <div class="modal-header"><h3 style="color: #047857;">صفر کردن جمع پرداخت‌شده</h3><button class="close-btn" onclick="closeResetPaidTotalModal()">&times;</button></div>
+      <div class="modal-body text-center">
+        <div class="success-icon" style="font-size: 40pt; margin-bottom: 10px; animation: pulseWarning 1.5s infinite;">💸</div>
+        <p class="danger-title">آیا از این کار مطمئن هستید؟</p>
+        <p class="danger-sub">عدد جمع پرداخت‌شده صفر می‌شود، اما <b>تیک‌های جدول حفظ می‌شوند.</b></p>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeResetPaidTotalModal()">انصراف</button>
+        <button class="btn btn-success" onclick="confirmResetPaidTotal()">بله، صفر شود</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getDatabase } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+    import { getAuth } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    
+    const firebaseConfig = {
+      apiKey: "AIzaSyDgKLRy5vrjkBIFwH34RjoDkA18MiY3IMA",
+      authDomain: "apartment-manager-3b066.firebaseapp.com",
+      databaseURL: "https://apartment-manager-3b066-default-rtdb.firebaseio.com",
+      projectId: "apartment-manager-3b066",
+      storageBucket: "apartment-manager-3b066.firebasestorage.app",
+      messagingSenderId: "1038630638765",
+      appId: "1:1038630638765:web:5bedd7a6cc10a0dc39a224"
+    };
+    
+    const app = initializeApp(firebaseConfig);
+    window.db = getDatabase(app);
+    window.auth = getAuth(app);
+    window.dispatchEvent(new Event('firebaseReady'));
+  </script>
+  <script type="module" src="script.js"></script>
+</body>
+</html>
