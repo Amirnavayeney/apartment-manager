@@ -16,6 +16,55 @@ const MONEY_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" stroke="#3b82
 
 function fmt(n) { return n === 0 ? '۰' : n.toLocaleString('fa-IR'); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const NOT_APPLICABLE = ['p_armand:col_old']; // مستاجر قبلی تسویه کرده؛ این شخص در آن ماه‌ها نبوده
+
+// ═══════════ دیالوگ حرفه‌ای (جایگزین alert/confirm) ═══════════
+const DLG_ICONS = { success: '✅', danger: '🗑️', warning: '⚠️', info: '💡', error: '❌' };
+let dlgResolve = null;
+function showDialog({ type = 'info', icon, title, message = '', rows = null, total = null, confirmText = 'تأیید', cancelText = null }) {
+  return new Promise(resolve => {
+    if (dlgResolve) dlgResolve(false);
+    dlgResolve = resolve;
+    let el = document.getElementById('appDialog');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'appDialog';
+      el.className = 'modal-overlay';
+      el.innerHTML = '<div class="modal-content"></div>';
+      document.body.appendChild(el);
+      el.addEventListener('click', e => { if (e.target === el && el.dataset.cancelable) closeDialog(false); });
+    }
+    const cls = type === 'error' ? 'danger' : type;
+    el.className = 'modal-overlay is-' + cls;
+    el.dataset.cancelable = cancelText ? '1' : '';
+    const rowsHtml = rows ? `<div class="dlg-list">${rows.map((r, i) =>
+      `<div class="dlg-row" style="animation-delay:${0.25 + i * 0.12}s"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}${
+      total ? `<div class="dlg-row total" style="animation-delay:${0.25 + rows.length * 0.12}s"><span>${esc(total[0])}</span><b>${esc(total[1])}</b></div>` : ''}</div>` : '';
+    el.firstElementChild.innerHTML = `
+      <div class="dlg-icon ${type === 'error' ? 'shake' : ''}">${icon || DLG_ICONS[type]}</div>
+      <div class="dlg-title">${esc(title)}</div>
+      <div class="dlg-msg">${esc(message).replace(/\n/g, '<br>')}</div>
+      ${rowsHtml}
+      <div class="modal-actions">
+        ${cancelText ? `<button class="btn btn-secondary" id="dlgCancel">${esc(cancelText)}</button>` : ''}
+        <button class="btn ${cls === 'danger' ? 'btn-danger' : cls === 'success' ? 'btn-success' : 'btn-primary'}" id="dlgOk">${esc(confirmText)}</button>
+      </div>`;
+    el.querySelector('#dlgOk').onclick = () => closeDialog(true);
+    if (cancelText) el.querySelector('#dlgCancel').onclick = () => closeDialog(false);
+    requestAnimationFrame(() => { el.classList.add('active'); el.querySelector('#dlgOk').focus(); });
+  });
+}
+function closeDialog(result) {
+  const el = document.getElementById('appDialog');
+  if (el) el.classList.remove('active');
+  if (dlgResolve) { const r = dlgResolve; dlgResolve = null; r(result); }
+}
+document.addEventListener('keydown', e => {
+  if (!dlgResolve) return;
+  if (e.key === 'Escape') closeDialog(false);
+});
+const notify = (type, title, message) => showDialog({ type, title, message, confirmText: 'متوجه شدم' });
+
 let lastPaidTotal = 0;
 let needsSeed = false;
 function partialSum(pid, cid) {
@@ -63,7 +112,7 @@ window.confirmAdminLogin = function() {
   signInWithEmailAndPassword(window.auth, ADMIN_EMAIL, pass)
     .then(() => closeLoginModal())
     .catch(() => {
-      alert("رمز عبور اشتباه است.");
+      notify('error', 'رمز عبور اشتباه است', 'لطفاً دوباره تلاش کنید.');
       const wrapper = document.querySelector('.password-wrapper');
       wrapper.classList.add('invalid');
       setTimeout(() => wrapper.classList.remove('invalid'), 500);
@@ -177,7 +226,9 @@ function render() {
       
       if (amount === 0) {
         if (col.type === 'fixed') {
-          rowHtml += `<td><span class="prev-paid">تسویه</span></td>`;
+          rowHtml += NOT_APPLICABLE.includes(key)
+            ? `<td><span style="color:#9ca3af; font-weight:bold;">-</span></td>`
+            : `<td><span class="prev-paid">تسویه</span></td>`;
         } else {
           rowHtml += `<td><span style="color:#9ca3af;">—</span></td>`;
         }
@@ -295,9 +346,10 @@ function renderPaymentHistory(personId) {
   }
 }
 
-window.deletePayment = function(personId, colId, index) {
+window.deletePayment = async function(personId, colId, index) {
   if (!isAdmin) return;
-  if (!confirm('آیا از حذف این واریزی مطمئن هستید؟')) return;
+  const ok = await showDialog({ type: 'danger', title: 'حذف این واریزی؟', message: 'این واریزی از تاریخچه حذف می‌شود و مبلغ آن دوباره به بدهی برمی‌گردد.', confirmText: 'بله، حذف شود', cancelText: 'انصراف' });
+  if (!ok) return;
   
   appData.partialPayments[personId][colId] = Object.values(appData.partialPayments[personId][colId]);
   appData.partialPayments[personId][colId].splice(index, 1);
@@ -317,23 +369,23 @@ window.closePaymentModal = function() {
   document.getElementById('paymentModal').classList.remove('active');
 }
 
-window.confirmAddPayment = function() {
+window.confirmAddPayment = async function() {
   if (!isAdmin) return;
   const personId = document.getElementById('paymentModal').dataset.personId;
   const firstCol = document.getElementById('paymentColumnSelect').value;
   const amount = parseInt(document.getElementById('paymentAmountInput').value);
   const date = document.getElementById('paymentDateInput').value.trim();
 
-  if (!amount || amount <= 0) { alert("لطفاً یک مبلغ معتبر وارد کنید."); return; }
-  if (!date) { alert("لطفاً تاریخ را وارد کنید."); return; }
+  if (!amount || amount <= 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً یک مبلغ معتبر وارد کنید.'); return; }
+  if (!date) { notify('warning', 'تاریخ وارد نشده', 'لطفاً تاریخ پرداخت را وارد کنید.'); return; }
 
   const cells = appData.columns
     .map(col => ({ col, rem: remainingOf(personId, col.id) }))
     .filter(c => c.rem > 0);
-  if (!cells.length) { alert("این شخص بدهی باقی‌مانده ندارد."); return; }
+  if (!cells.length) { notify('info', 'بدهی باقی‌مانده ندارد', 'تمام بدهی‌های این شخص تسویه شده است.'); return; }
 
   const total = cells.reduce((s, c) => s + c.rem, 0);
-  if (amount > total) { alert(`مبلغ از کل بدهی این شخص (${fmt(total)} تومان) بیشتر است.`); return; }
+  if (amount > total) { notify('error', 'مبلغ بیشتر از بدهی است', `کل بدهی باقی‌مانده این شخص ${fmt(total)} تومان است.`); return; }
 
   // اول از ستون انتخابی، سپس به ترتیب ستون‌های بعدی
   const ordered = [...cells.filter(c => c.col.id === firstCol), ...cells.filter(c => c.col.id !== firstCol)];
@@ -347,8 +399,14 @@ window.confirmAddPayment = function() {
   }
 
   if (parts.length > 1) {
-    const msg = parts.map(p => `• ${p.col.label}: ${fmt(p.take)}`).join('\n');
-    if (!confirm(`مبلغ بیشتر از بدهی ستون انتخابی است و به این صورت تقسیم می‌شود:\n${msg}\n\nتأیید می‌کنید؟`)) return;
+    const ok = await showDialog({
+      type: 'warning', icon: '🔀', title: 'تقسیم خودکار واریزی',
+      message: 'مبلغ از بدهی ستون انتخابی بیشتر است؛ باقی‌مانده از ستون‌های بعدی کم می‌شود.',
+      rows: parts.map(p => [p.col.label, fmt(p.take) + ' تومان']),
+      total: ['مجموع واریزی', fmt(amount) + ' تومان'],
+      confirmText: 'تأیید و ثبت', cancelText: 'انصراف'
+    });
+    if (!ok) return;
   }
 
   appData.partialPayments[personId] = appData.partialPayments[personId] || {};
@@ -361,6 +419,7 @@ window.confirmAddPayment = function() {
   document.getElementById('paymentAmountInput').value = '';
   openPaymentModal(personId);
   render();
+  showDialog({ type: 'success', title: 'واریزی ثبت شد', message: `مبلغ ${fmt(amount)} تومان با موفقیت کسر شد.`, confirmText: 'باشه' });
 }
 
 // ═══════════ بقیه توابع ═══════════
@@ -537,9 +596,9 @@ window.restoreData = function(event) {
         if (!appData.paid) appData.paid = {};
         if (!appData.details) appData.details = {};
         if (!appData.partialPayments) appData.partialPayments = {};
-        saveData(); alert('✅ اطلاعات با موفقیت بازیابی شد!');
-      } else { alert('❌ فایل معتبر نیست.'); }
-    } catch (err) { alert('❌ خطا در خواندن فایل.'); }
+        saveData(); notify('success', 'بازیابی انجام شد', 'اطلاعات با موفقیت بازیابی شد.');
+      } else { notify('error', 'فایل معتبر نیست', 'ساختار فایل پشتیبان درست نیست.'); }
+    } catch (err) { notify('error', 'خطا در خواندن فایل', 'فایل انتخاب‌شده خوانده نشد.'); }
   };
   reader.readAsText(file);
   event.target.value = '';

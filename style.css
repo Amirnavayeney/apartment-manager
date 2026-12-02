@@ -219,3 +219,31 @@ tfoot td { background: #f8fafc; font-weight: 700; font-size: 9.5pt; border-botto
   th, td { padding: 4px; white-space: normal; }
   td.name, th:first-child { position: static; box-shadow: none; }
 }
+/* ═══════════ دیالوگ حرفه‌ای (جایگزین alert / confirm مرورگر) ═══════════ */
+#appDialog { z-index: 1100; }
+#appDialog .modal-content { max-width: 380px; text-align: center; padding: 26px 22px 20px; position: relative; overflow: hidden; }
+#appDialog .modal-content::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 110px; background: linear-gradient(180deg, var(--dlg-soft, #eef2ff), transparent); pointer-events: none; }
+#appDialog .dlg-icon { position: relative; width: 68px; height: 68px; margin: 0 auto 14px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 30pt; background: var(--dlg-soft, #eef2ff); box-shadow: 0 0 0 0 var(--dlg-ring, rgba(79,70,229,.35)); }
+#appDialog.active .dlg-icon { animation: dlgPop .55s cubic-bezier(.175,.885,.32,1.275) both, dlgRing 1.8s .5s ease-out infinite; }
+#appDialog.is-danger .dlg-icon.shake { animation: dlgPop .5s both, dlgShake .5s .4s; }
+#appDialog .dlg-title { position: relative; font-size: 13pt; font-weight: 800; margin-bottom: 6px; color: var(--dlg-color, var(--text-main)); }
+#appDialog .dlg-msg { position: relative; font-size: 9.5pt; color: var(--text-muted); line-height: 1.9; margin-bottom: 4px; }
+#appDialog .dlg-list { position: relative; margin: 14px 0 4px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fafafa; text-align: right; }
+#appDialog .dlg-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 10pt; border-bottom: 1px dashed var(--border); opacity: 0; transform: translateX(14px); animation: dlgRow .4s ease forwards; }
+#appDialog .dlg-row:last-child { border-bottom: 0; }
+#appDialog .dlg-row b { color: var(--dlg-color, var(--primary)); font-weight: 800; }
+#appDialog .dlg-row.total { background: var(--dlg-soft, #eef2ff); font-weight: 800; }
+#appDialog .modal-actions { position: relative; margin-top: 18px; }
+#appDialog.is-success { --dlg-color: #047857; --dlg-soft: #d1fae5; --dlg-ring: rgba(16,185,129,.35); border: 0; }
+#appDialog.is-danger  { --dlg-color: var(--danger); --dlg-soft: #fee2e2; --dlg-ring: rgba(239,68,68,.35); }
+#appDialog.is-warning { --dlg-color: #b45309; --dlg-soft: #fef3c7; --dlg-ring: rgba(245,158,11,.4); }
+#appDialog.is-info    { --dlg-color: var(--primary); --dlg-soft: #eef2ff; --dlg-ring: rgba(79,70,229,.35); }
+#appDialog.is-success .modal-content { border-top: 6px solid var(--success); }
+#appDialog.is-danger  .modal-content { border-top: 6px solid var(--danger); }
+#appDialog.is-warning .modal-content { border-top: 6px solid var(--warning); }
+#appDialog.is-info    .modal-content { border-top: 6px solid var(--primary); }
+@keyframes dlgPop { 0% { transform: scale(.3) rotate(-20deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes dlgRing { 0% { box-shadow: 0 0 0 0 var(--dlg-ring); } 100% { box-shadow: 0 0 0 18px rgba(0,0,0,0); } }
+@keyframes dlgShake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-7px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
+@keyframes dlgRow { to { opacity: 1; transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { #appDialog *, #appDialog.active .dlg-icon { animation: none !important; opacity: 1 !important; transform: none !important; } }
