@@ -139,6 +139,8 @@ function normalize(d) {
   d.paid = d.paid || {};
   d.details = d.details || {};
   d.partialPayments = d.partialPayments || {};
+  d.rates = d.rates || {};              // نرخ ویژه‌ی شارژ ماهانه برای هر ساکن
+  d.baseCharge = d.baseCharge || 500000; // شارژ ماهانه‌ی عادی
   return d;
 }
 
@@ -500,7 +502,7 @@ window.openAddColumnModal = function(type) {
   if (!isAdmin) return;
   document.getElementById('addColumnModal').dataset.type = type;
   document.getElementById('newColumnName').value = '';
-  document.getElementById('newColumnAmount').value = '0';
+  document.getElementById('newColumnAmount').value = type === 'month' ? appData.baseCharge : '0';
   if (type === 'month') {
     document.getElementById('addColumnTitle').textContent = 'افزودن ماه جدید';
     document.getElementById('addColumnLabel').textContent = 'نام ماه (مثلاً آذر ۱۴۰۵):';
@@ -524,7 +526,10 @@ window.confirmAddColumn = function() {
   if (!label) { nameInput.classList.add('invalid'); setTimeout(() => nameInput.classList.remove('invalid'), 500); return; }
   const newCol = { id: 'c_' + Date.now(), label: label, type: type };
   appData.columns.push(newCol);
-  appData.people.forEach(p => { appData.amounts[`${p.id}:${newCol.id}`] = amount; });
+  appData.people.forEach(p => {
+    const special = type === 'month' && appData.rates[p.id];
+    appData.amounts[`${p.id}:${newCol.id}`] = special ? special.monthly : amount;
+  });
   saveData(); closeAddColumnModal();
 }
 
@@ -570,6 +575,135 @@ window.confirmDeleteColumn = function() {
   }
   
   saveData(); closeDeleteColumnModal();
+}
+
+
+// ═══════════ پنل مدیریت ═══════════
+let panelTab = 'rates';
+window.openAdminPanel = function() {
+  if (!isAdmin) return;
+  let el = document.getElementById('adminPanel');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'adminPanel';
+    el.className = 'modal-overlay';
+    el.innerHTML = '<div class="modal-content panel-content"></div>';
+    document.body.appendChild(el);
+  }
+  renderPanel();
+  requestAnimationFrame(() => el.classList.add('active'));
+}
+window.closeAdminPanel = function() { document.getElementById('adminPanel')?.classList.remove('active'); }
+window.setPanelTab = function(tab) { panelTab = tab; renderPanel(); }
+
+function personOpts(sel) {
+  return appData.people.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+}
+function colOpts() {
+  return appData.columns.map(c => `<option value="${c.id}">${esc(c.label)}</option>`).join('');
+}
+
+function renderPanel() {
+  const box = document.querySelector('#adminPanel .modal-content');
+  if (!box) return;
+  const months = appData.columns.filter(c => c.type === 'month');
+  let body = '';
+
+  if (panelTab === 'rates') {
+    const rows = Object.entries(appData.rates)
+      .filter(([id]) => appData.people.some(p => p.id === id))
+      .map(([id, r]) => `<tr><td>${esc(appData.people.find(p => p.id === id).name)}</td><td><b>${fmt(r.monthly)}</b></td><td>${esc(r.note || '')}</td><td><button class="pn-del" onclick="removeRate('${id}')">حذف</button></td></tr>`).join('');
+    body = `<div class="pn-section">
+      <div class="pn-box"><h4>شارژ ماهانه‌ی عادی</h4>
+        <div style="display:flex; gap:8px;"><input type="number" id="pnBase" class="form-control" value="${appData.baseCharge}" step="10000"><button class="btn btn-primary" onclick="savePanelBase()">ذخیره</button></div>
+        <div class="pn-hint">این مبلغ پیش‌فرض ماه‌های جدید است.</div></div>
+      <div class="pn-box"><h4>ساکنین با نرخ ویژه</h4>
+        ${rows ? `<table class="pn-table">${rows}</table>` : '<div class="pn-empty">هنوز نرخ ویژه‌ای تعریف نشده است.</div>'}</div>
+      <div class="pn-box"><h4>➕ تعریف / ویرایش نرخ ویژه</h4>
+        <div class="form-group"><label>ساکن:</label><select id="pnPerson" class="form-control">${personOpts()}</select></div>
+        <div class="form-group"><label>شارژ ماهانه‌ی ویژه (تومان):</label><input type="number" id="pnAmount" class="form-control" value="400000" step="10000"></div>
+        <div class="form-group"><label>یادداشت برای خودتان (اختیاری):</label><input type="text" id="pnNote" class="form-control" placeholder="مثلاً: تخفیف مصوب"></div>
+        <label style="font-size:9pt; font-weight:600; color:var(--text-muted);">اعمال روی ماه‌های موجود (فقط سلول‌های تسویه‌نشده):</label>
+        <div class="pn-months" style="margin-top:6px;">${months.length ? months.map(c => `<label><input type="checkbox" class="pnMonth" value="${c.id}" checked> ${esc(c.label)}</label>`).join('') : '<span class="pn-empty">ماهی وجود ندارد</span>'}</div>
+        <button class="btn btn-success" style="width:100%" onclick="saveRate()">ذخیره و اعمال</button>
+        <div class="pn-hint">از این به بعد هر ماهِ جدید برای این ساکن خودکار با همین نرخ ثبت می‌شود. یادداشت در دیتابیس برای همه قابل دیدن است؛ مطلب حساس ننویسید.</div></div>
+    </div>`;
+  } else {
+    body = `<div class="pn-section"><div class="pn-box"><h4>✏️ ویرایش مبلغ هر خانه‌ی جدول</h4>
+      <div class="form-group"><label>ساکن:</label><select id="pnCellPerson" class="form-control" onchange="fillCell()">${personOpts()}</select></div>
+      <div class="form-group"><label>ستون:</label><select id="pnCellCol" class="form-control" onchange="fillCell()">${colOpts()}</select></div>
+      <div class="form-group"><label>مبلغ جدید (تومان):</label><input type="number" id="pnCellAmount" class="form-control" step="10000"></div>
+      <div class="form-group"><label>توضیح زیر مبلغ (اختیاری):</label><input type="text" id="pnCellDetail" class="form-control"></div>
+      <button class="btn btn-warning" style="width:100%" onclick="saveCell()">ذخیره تغییر</button>
+      <div class="pn-hint" id="pnCellInfo"></div></div></div>`;
+  }
+
+  box.innerHTML = `
+    <div class="modal-header"><h3>⚙️ پنل مدیریت</h3><button class="close-btn" onclick="closeAdminPanel()">&times;</button></div>
+    <div class="modal-body">
+      <div class="pn-tabs">
+        <button class="${panelTab === 'rates' ? 'on' : ''}" onclick="setPanelTab('rates')">💰 نرخ ویژه ساکنین</button>
+        <button class="${panelTab === 'cell' ? 'on' : ''}" onclick="setPanelTab('cell')">✏️ ویرایش خانه‌ها</button>
+      </div>${body}
+    </div>`;
+  if (panelTab === 'cell') fillCell();
+}
+
+window.savePanelBase = function() {
+  const v = parseInt(document.getElementById('pnBase').value);
+  if (!v || v <= 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً مبلغ معتبر وارد کنید.'); return; }
+  appData.baseCharge = v; saveData(); renderPanel();
+  notify('success', 'ذخیره شد', `شارژ ماهانه‌ی عادی ${fmt(v)} تومان شد و برای ماه‌های جدید پیش‌فرض است.`);
+}
+
+window.saveRate = function() {
+  const pid = document.getElementById('pnPerson').value;
+  const amount = parseInt(document.getElementById('pnAmount').value);
+  const note = document.getElementById('pnNote').value.trim();
+  if (!amount || amount <= 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً مبلغ معتبر وارد کنید.'); return; }
+  const colIds = [...document.querySelectorAll('.pnMonth:checked')].map(c => c.value);
+  appData.rates[pid] = { monthly: amount, note };
+  let done = 0; const skipped = [];
+  colIds.forEach(cid => {
+    const key = `${pid}:${cid}`;
+    const label = appData.columns.find(c => c.id === cid).label;
+    if (appData.paid[key] || amount < partialSum(pid, cid)) skipped.push(label);
+    else { appData.amounts[key] = amount; done++; }
+  });
+  saveData(); render(); renderPanel();
+  const name = appData.people.find(p => p.id === pid).name;
+  notify(skipped.length ? 'warning' : 'success', 'نرخ ویژه ثبت شد',
+    `«${name}» از این پس ماهانه ${fmt(amount)} تومان.\n${done} ماه به‌روز شد.` + (skipped.length ? `\nاین ماه‌ها به‌خاطر پرداخت‌شده بودن تغییر نکردند: ${skipped.join('، ')}` : ''));
+}
+
+window.removeRate = async function(pid) {
+  const name = appData.people.find(p => p.id === pid)?.name || '';
+  const ok = await showDialog({ type: 'danger', title: 'حذف نرخ ویژه؟', message: `«${name}» برای ماه‌های جدید به شارژ عادی برمی‌گردد. ماه‌های قبلی تغییر نمی‌کنند.`, confirmText: 'بله، حذف شود', cancelText: 'انصراف' });
+  if (!ok) return;
+  delete appData.rates[pid]; saveData(); renderPanel();
+}
+
+window.fillCell = function() {
+  const pid = document.getElementById('pnCellPerson').value, cid = document.getElementById('pnCellCol').value;
+  const key = `${pid}:${cid}`;
+  document.getElementById('pnCellAmount').value = appData.amounts[key] || 0;
+  document.getElementById('pnCellDetail').value = appData.details[key] || '';
+  const ps = partialSum(pid, cid);
+  document.getElementById('pnCellInfo').textContent =
+    (appData.paid[key] ? 'این خانه «تسویه‌شده» ثبت شده است. ' : '') + (ps ? `مجموع واریزی‌های ثبت‌شده: ${fmt(ps)} تومان.` : '');
+}
+
+window.saveCell = function() {
+  const pid = document.getElementById('pnCellPerson').value, cid = document.getElementById('pnCellCol').value;
+  const key = `${pid}:${cid}`;
+  const amount = parseInt(document.getElementById('pnCellAmount').value);
+  const detail = document.getElementById('pnCellDetail').value.trim();
+  if (isNaN(amount) || amount < 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً مبلغ معتبر وارد کنید.'); return; }
+  if (amount < partialSum(pid, cid)) { notify('error', 'مبلغ کمتر از واریزی‌هاست', 'ابتدا واریزی‌های این خانه را از تاریخچه‌ی پرداخت حذف کنید.'); return; }
+  appData.amounts[key] = amount;
+  if (detail) appData.details[key] = detail; else delete appData.details[key];
+  saveData(); render(); fillCell();
+  notify('success', 'ذخیره شد', 'مبلغ این خانه به‌روز شد.');
 }
 
 window.backupData = function() {

@@ -247,3 +247,19 @@ tfoot td { background: #f8fafc; font-weight: 700; font-size: 9.5pt; border-botto
 @keyframes dlgShake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-7px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
 @keyframes dlgRow { to { opacity: 1; transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { #appDialog *, #appDialog.active .dlg-icon { animation: none !important; opacity: 1 !important; transform: none !important; } }
+
+/* ═══════════ پنل مدیریت ═══════════ */
+#adminPanel .panel-content { max-width: 560px; width: 94%; max-height: 90vh; overflow-y: auto; }
+.pn-tabs { display: flex; gap: 6px; margin-bottom: 16px; background: #f3f4f6; padding: 5px; border-radius: 12px; }
+.pn-tabs button { flex: 1; border: 0; background: transparent; padding: 9px 6px; border-radius: 9px; font: inherit; font-size: 9.5pt; font-weight: 700; color: var(--text-muted); cursor: pointer; transition: all .25s; }
+.pn-tabs button.on { background: #fff; color: var(--primary); box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+.pn-section { animation: dlgRow .35s ease both; }
+.pn-box { border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; background: #fafafa; }
+.pn-box h4 { margin: 0 0 10px; font-size: 10pt; }
+.pn-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-bottom: 4px; }
+.pn-table td { padding: 8px 6px; border-bottom: 1px dashed var(--border); text-align: right; }
+.pn-del { border: 0; background: #fee2e2; color: var(--danger); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 9pt; cursor: pointer; }
+.pn-months { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.pn-months label { display: flex !important; align-items: center; gap: 5px; margin: 0 !important; padding: 6px 10px; border: 1px solid var(--border); border-radius: 20px; background: #fff; cursor: pointer; }
+.pn-empty { color: var(--text-muted); font-size: 9.5pt; text-align: center; padding: 10px; }
+.pn-hint { font-size: 8.5pt; color: var(--text-muted); margin-top: 6px; line-height: 1.8; }
