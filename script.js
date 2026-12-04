@@ -741,3 +741,22 @@ window.restoreData = function(event) {
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
   overlay.addEventListener('click', function(e) { if (e.target === this) this.classList.remove('active'); });
 });
+
+// ═══════════ چاپ: جا دادن خودکار جدول در یک صفحه‌ی A4 ═══════════
+// با هر تعداد ستون، جدول به‌اندازه‌ی لازم کوچک می‌شود تا کامل در صفحه بیاید.
+function enterPrintFit() {
+  document.body.classList.add('print-fit');
+  const table = document.querySelector('.table-wrapper table');
+  if (!table) return;
+  table.style.zoom = '';
+  const w = table.offsetWidth, h = table.offsetHeight; // خواندن اندازه، چیدمان را به‌روز می‌کند
+  const z = Math.min(1, 1040 / w, 590 / h);            // عرض/ارتفاع قابل چاپ A4 افقی (px)
+  table.style.zoom = z.toFixed(3);
+}
+function exitPrintFit() {
+  document.body.classList.remove('print-fit');
+  const table = document.querySelector('.table-wrapper table');
+  if (table) table.style.zoom = '';
+}
+window.addEventListener('beforeprint', enterPrintFit);
+window.addEventListener('afterprint', exitPrintFit);

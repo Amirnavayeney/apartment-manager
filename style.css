@@ -209,16 +209,20 @@ tfoot td { background: #f8fafc; font-weight: 700; font-size: 9.5pt; border-botto
   .btn { width: 100%; justify-content: center; padding: 8px; }
 }
 
-@media print {
-  body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .app-container { box-shadow: none; border: none; padding: 0; max-width: 100%; }
-  .toolbar, .modal-overlay, .btn, .action-col, .tog-btn, .th-btn, .scroll-hint { display: none !important; }
-  .paid-anim, .prev-paid { background: transparent; border: 1px solid var(--success); padding: 2px 6px; animation: none; }
-  .badge-settled { background: transparent; border: 1px solid var(--success); color: var(--success); box-shadow: none; }
-  table { min-width: 100%; font-size: 8pt; width: 100%; table-layout: auto; }
-  th, td { padding: 4px; white-space: normal; }
-  td.name, th:first-child { position: static; box-shadow: none; }
-}
+/* ═══════════ چاپ A4 (افقی، جا شدن کل جدول در یک صفحه) ═══════════ */
+@page { size: A4 landscape; margin: 8mm; }
+body.print-fit { background: #fff; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body.print-fit .app-container { max-width: none; width: 100%; box-shadow: none; border: none; padding: 0; margin: 0; }
+body.print-fit .toolbar, body.print-fit .modal-overlay, body.print-fit .btn, body.print-fit .action-col,
+body.print-fit .tog-btn, body.print-fit .th-btn, body.print-fit .scroll-hint, body.print-fit .guide-box { display: none !important; }
+body.print-fit .meta-info { margin-bottom: 8px !important; }
+body.print-fit .table-wrapper { overflow: visible; border: none; margin-bottom: 8px; }
+body.print-fit table { width: max-content; min-width: 0; table-layout: auto; font-size: 9pt; }
+body.print-fit th, body.print-fit td { padding: 5px 8px; white-space: nowrap; position: static !important; box-shadow: none !important; }
+body.print-fit td.name { display: table-cell; min-width: 0; }
+body.print-fit tr { break-inside: avoid; }
+body.print-fit .summary-bar { flex-direction: row; box-shadow: none; }
+body.print-fit .prev-paid, body.print-fit .paid-anim { background: transparent; border: 1px solid var(--success); padding: 2px 6px; animation: none; }
 /* ═══════════ دیالوگ حرفه‌ای (جایگزین alert / confirm مرورگر) ═══════════ */
 #appDialog { z-index: 1100; }
 #appDialog .modal-content { max-width: 380px; text-align: center; padding: 26px 22px 20px; position: relative; overflow: hidden; }
