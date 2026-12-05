@@ -201,16 +201,22 @@ tfoot td { background: #f8fafc; font-weight: 700; font-size: 9.5pt; border-botto
     white-space: nowrap; /* این خط از شکستن متن‌ها جلوگیری می‌کند */
   }
   
-  /* ستون نام واحد ثابت می‌ماند (Sticky) تا هنگام اسکرول گم نشود */
+  /* ستون نام واحد (ستون اول) */
   td.name, th:first-child { 
     position: sticky; 
     right: 0; 
     background: #ffffff; 
-    z-index: 2; 
+    z-index: 5; /* بالاتر از سلول‌های عادی */
     box-shadow: -2px 0 5px rgba(0,0,0,0.05); 
     border-left: 1px solid var(--border);
   }
-  th:first-child { z-index: 11; background: #f9fafb; }
+ /* هدر ستون اول (گوشه بالا-راست) */
+  th:first-child { 
+    z-index: 15; /* باید از بقیه هدرها بالاتر باشد تا روی آن‌ها بیفتد */
+    background: #f9fafb; 
+    top: 0;
+    right: 0;
+  }
   tbody tr:hover td.name { background: #f9fafb; }
 
   .summary-bar { flex-direction: column; gap: 10px; padding: 10px; }
