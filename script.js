@@ -65,6 +65,54 @@ document.addEventListener('keydown', e => {
 });
 const notify = (type, title, message) => showDialog({ type, title, message, confirmText: 'متوجه شدم' });
 
+const isTenant = p => p.role === 'tenant';
+const isLandlordCharge = (p, col) => isTenant(p) && col.payer === 'owner';
+// ستون‌هایی که پرداخت آن‌ها در پنجره‌ی واریزی برای این شخص مجاز است
+function colsFor(p, scope) {
+  return scope === 'owner' ? appData.columns.filter(c => c.payer === 'owner') : appData.columns.filter(c => !isLandlordCharge(p, c));
+}
+// ═══════════ سیستم اعتبار (بستانکاری ساکنین از مدیر) ═══════════
+const todayFa = () => new Date().toLocaleDateString('fa-IR');
+function ledgerOf(pid) { return Object.values((appData.ledger && appData.ledger[pid]) || []); }
+function creditBalance(pid) { return ledgerOf(pid).reduce((s, e) => s + (e.type === 'deposit' ? e.amount : -e.amount), 0); }
+function creditSum(pid, cid) {
+  const l = appData.partialPayments?.[pid]?.[cid];
+  return l ? Object.values(l).filter(p => p.source === 'credit').reduce((s, p) => s + p.amount, 0) : 0;
+}
+function addLedger(pid, entry) {
+  const arr = ledgerOf(pid);
+  const e = { id: 'l_' + Date.now() + Math.floor(Math.random() * 1000), date: todayFa(), ...entry };
+  arr.push(e); appData.ledger[pid] = arr; return e;
+}
+// کسر از اعتبار برای یک خانه؛ مبلغ واقعاً کسرشده را برمی‌گرداند
+function applyCredit(pid, colId, amount, note) {
+  const take = Math.min(amount, creditBalance(pid), remainingOf(pid, colId));
+  if (!(take > 0)) return 0;
+  const e = addLedger(pid, { type: 'deduct', amount: take, colId, note: note || '' });
+  appData.partialPayments[pid] = appData.partialPayments[pid] || {};
+  const arr = appData.partialPayments[pid][colId] = Object.values(appData.partialPayments[pid][colId] || []);
+  arr.push({ amount: take, date: e.date, source: 'credit', ledgerId: e.id, note: note || '' });
+  return take;
+}
+// ماه جدید ساخته شد: برای ساکنینی که «کسر خودکار» دارند از اعتبارشان کم می‌شود
+function autoApplyCredit(col) {
+  if (col.type !== 'month') return;
+  appData.people.forEach(p => { if (p.autoCredit && !isLandlordCharge(p, col)) applyCredit(p.id, col.id, Infinity, `کسر خودکار ${col.label}`); });
+}
+let creditPerson = null;
+function toast(msg, sub) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = esc(msg) + (sub ? `<small>${esc(sub)}</small>` : '');
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, 3800);
+}
+// متن خودکار دفتر اعتبار: «بابت <نام ستون>» (+ توضیح خانه، اگر داشت)
+function autoNote(pid, col) {
+  const d = appData.details[`${pid}:${col.id}`];
+  return `بابت ${col.label}${d ? ' (' + d + ')' : ''}`;
+}
 let lastPaidTotal = 0;
 let needsSeed = false;
 function partialSum(pid, cid) {
@@ -139,6 +187,11 @@ function normalize(d) {
   d.paid = d.paid || {};
   d.details = d.details || {};
   d.partialPayments = d.partialPayments || {};
+  d.settings = Object.assign({ showOwnerTable: true, showCredit: true, generalNotes: '', autoCreditClick: true, ownerTitle: 'هزینه‌های بر عهده‌ی مالک (واحدهای اجاره‌ای)', ownerNote: '' }, d.settings || {});
+  d.ledger = d.ledger || {};
+  Object.keys(d.partialPayments).forEach(pid => Object.keys(d.partialPayments[pid]).forEach(cid => {
+    d.partialPayments[pid][cid] = Object.values(d.partialPayments[pid][cid]);
+  }));
   d.rates = d.rates || {};              // نرخ ویژه‌ی شارژ ماهانه برای هر ساکن
   d.baseCharge = d.baseCharge || 500000; // شارژ ماهانه‌ی عادی
   return d;
@@ -203,14 +256,14 @@ function render() {
     
     let rowHtml = `<tr><td>${(index + 1).toLocaleString('fa-IR')}</td>`;
     
-    rowHtml += `<td class="name">
+    rowHtml += `<td class="name"><div class="name-wrap">
       <span>${esc(person.name)}</span>
       <div style="display:flex; gap:2px;">
         ${isAdmin ? `<button class="th-btn" onclick="openPaymentModal('${person.id}')" title="ثبت پرداخت/واریزی">${MONEY_SVG}</button>` : ''}
         ${isAdmin ? `<button class="th-btn edit" onclick="openEditPersonModal('${person.id}')" title="ویرایش نام">✎</button>` : ''}
         ${isAdmin ? `<button class="th-btn del" onclick="askDeletePerson('${person.id}')" title="حذف">×</button>` : ''}
       </div>
-    </td>`;
+    </div></td>`;
     
     appData.columns.forEach(col => {
       const key = `${person.id}:${col.id}`;
@@ -223,9 +276,15 @@ function render() {
       }
 
       const cellRemaining = amount - cellPartialSum;
-      const detailText = (appData.details && appData.details[key]) ? `<span class="sub">${esc(appData.details[key])}</span>` : '';
-      const partialText = cellPartialSum > 0 ? `<span class="sub" style="color:var(--success);">(پرداخت شده: ${fmt(cellPartialSum)})</span>` : '';
-      
+      const cSum = creditSum(person.id, col.id);
+      // توضیحات، پرداخت‌های جزئی و کسر از اعتبار در بخش «نکات» زیر جدول نوشته می‌شوند
+      const noteMark = ((appData.details[key] && cellRemaining > 0) || cellPartialSum > 0) ? '<sup class="nref">*</sup>' : '';
+
+      if (isLandlordCharge(person, col)) {
+        rowHtml += amount > 0 ? `<td><span class="ll-tag">با مالک</span></td>` : `<td><span style="color:#9ca3af;">—</span></td>`;
+        return;
+      }
+
       if (amount === 0) {
         if (col.type === 'fixed') {
           rowHtml += NOT_APPLICABLE.includes(key)
@@ -235,13 +294,13 @@ function render() {
           rowHtml += `<td><span style="color:#9ca3af;">—</span></td>`;
         }
       } else if (isPaid || cellRemaining <= 0) {
-        rowHtml += `<td><div class="paid-anim">${CHECK_SVG} تسویه</div>${isAdmin && isPaid ? `<button class="tog-btn undo" onclick="togglePaid('${person.id}','${col.id}')">↺</button>` : ''}</td>`;
+        rowHtml += `<td><div class="paid-anim">${CHECK_SVG} تسویه</div>${noteMark}${isAdmin && isPaid ? `<button class="tog-btn undo" onclick="togglePaid('${person.id}','${col.id}')">↺</button>` : (isAdmin && cSum > 0 ? `<button class="tog-btn undo" onclick="undoCredit('${person.id}','${col.id}')" title="لغو کسر از اعتبار">↺</button>` : '')}</td>`;
         sPaidTotal += amount; // جمع مبلغ کل تسویه شده
       } else {
         rowRemaining += cellRemaining;
         colSums[col.id] += cellRemaining;
         sPaidTotal += cellPartialSum; // ⬅️ اضافه شدن مبالغ پرداخت جزئی به جمع کل پرداختی
-        rowHtml += `<td><span class="amt">${fmt(cellRemaining)}</span>${detailText}${partialText}${isAdmin ? `<button class="tog-btn" onclick="togglePaid('${person.id}','${col.id}')">${TRASH_SVG}</button>` : ''}</td>`;
+        rowHtml += `<td><span class="amt">${fmt(cellRemaining)}${noteMark}</span>${isAdmin ? `<button class="tog-btn" onclick="togglePaid('${person.id}','${col.id}')">${TRASH_SVG}</button>` : ''}</td>`;
       }
     });
     
@@ -273,13 +332,102 @@ function render() {
   lastPaidTotal = sPaidTotal;
   const displayTotal = Math.max(0, sPaidTotal - (appData.resetPaidView || 0));
   document.getElementById('sumPaidTotal').textContent = fmt(displayTotal);
+  renderOwnerTable();
+  renderNotes();
+}
+
+// ═══════════ جدول مالکین (واحدهای اجاره‌ای) ═══════════
+// ═══════════ نکات زیر جدول (خودکار) ═══════════
+function buildNotes() {
+  const st = appData.settings, blocks = [];
+  appData.people.forEach(p => {
+    const lines = [];
+    appData.columns.forEach(col => {
+      const key = `${p.id}:${col.id}`;
+      const ll = isLandlordCharge(p, col) ? ' (سهم مالک)' : '';
+      const d = appData.details[key];
+      if (d && remainingOf(p.id, col.id) > 0) lines.push(`${col.label}${ll}: ${d}`);
+      Object.values(appData.partialPayments?.[p.id]?.[col.id] || []).filter(x => x.source !== 'credit').forEach(x =>
+        lines.push(`${fmt(x.amount)} تومان از «${col.label}»${ll} پرداخت شد${x.date ? ' (' + x.date + ')' : ''}${x.note ? ' — ' + x.note : ''}`));
+    });
+    if (st.showCredit) {
+      ledgerOf(p.id).forEach(e => {
+        const col = appData.columns.find(c => c.id === e.colId);
+        if (e.type === 'deposit') lines.push(`💳 اعتبار ثبت شد: ${fmt(e.amount)} تومان (${e.date})${e.note ? ' — ' + e.note : ''}`);
+        else if (e.type === 'deduct') {
+          const why = e.note ? (col && !e.note.includes(col.label) ? `${col.label} — ${e.note}` : e.note) : `بابت ${col ? col.label : ''}`;
+          lines.push(`💳 کسر از اعتبار: ${fmt(e.amount)} تومان — ${why}`);
+        } else lines.push(`💳 برگشت وجه به ساکن: ${fmt(e.amount)} تومان (${e.date})${e.note ? ' — ' + e.note : ''}`);
+      });
+      const bal = creditBalance(p.id);
+      if (bal > 0) lines.push(`💳 اعتبار باقی‌مانده: ${fmt(bal)} تومان`);
+    }
+    if (lines.length) blocks.push({ name: p.name, lines });
+  });
+  return blocks;
+}
+function renderNotes() {
+  const box = document.getElementById('notesSection');
+  if (!box) return;
+  const general = (appData.settings.generalNotes || '').split('\n').map(x => x.trim()).filter(Boolean);
+  const blocks = buildNotes();
+  if (!general.length && !blocks.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="notes-card"><div class="notes-title">📝 نکات</div>
+    ${general.length ? `<ul class="notes-general">${general.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+    <div class="notes-grid">${blocks.map(b => `<div class="note-block"><b>${esc(b.name)}</b><ul>${b.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('')}</div></div>`;
+}
+
+function renderOwnerTable() {
+  const box = document.getElementById('ownerSection');
+  if (!box) return;
+  const st = appData.settings;
+  const tenants = appData.people.filter(isTenant);
+  const cols = appData.columns.filter(c => c.payer === 'owner');
+  const btn = document.getElementById('ownerToggleBtn');
+  if (btn) btn.textContent = `🏠 جدول مالکین: ${st.showOwnerTable ? 'روشن' : 'خاموش'}`;
+  if (!st.showOwnerTable || !tenants.length || !cols.length) { box.innerHTML = ''; return; }
+
+  const colSum = {}; let total = 0;
+  const rows = tenants.map((p, i) => {
+    let rem = 0;
+    const tds = cols.map(c => {
+      const key = `${p.id}:${c.id}`;
+      const amount = appData.amounts[key] || 0;
+      const r = remainingOf(p.id, c.id);
+      colSum[c.id] = (colSum[c.id] || 0) + r; rem += r;
+      if (!amount) return '<td><span style="color:#9ca3af;">—</span></td>';
+      if (r <= 0) return `<td><div class="paid-anim">${CHECK_SVG} تسویه</div>${isAdmin && appData.paid[key] ? `<button class="tog-btn undo" onclick="togglePaid('${p.id}','${c.id}')">↺</button>` : ''}</td>`;
+      const ps = partialSum(p.id, c.id);
+      return `<td><span class="amt">${fmt(r)}${ps > 0 ? '<sup class="nref">*</sup>' : ''}</span>${isAdmin ? `<button class="tog-btn" onclick="togglePaid('${p.id}','${c.id}')">${TRASH_SVG}</button>` : ''}</td>`;
+    }).join('');
+    total += rem;
+    return `<tr><td>${(i + 1).toLocaleString('fa-IR')}</td>
+      <td class="name"><div class="name-wrap"><span>${esc(p.name)}</span>${isAdmin ? `<div style="display:flex; gap:2px;"><button class="th-btn" onclick="openPaymentModal('${p.id}','owner')" title="ثبت واریزی مالک">${MONEY_SVG}</button></div>` : ''}</div></td>
+      <td>${esc(p.landlord || '—')}</td>${tds}
+      <td>${rem > 0 ? `<span class="total-cell">${fmt(rem)}</span>` : '<span class="badge-settled">تسویه شد</span>'}</td></tr>`;
+  }).join('');
+
+  box.innerHTML = `<div class="owner-card">
+    <div class="owner-title">${esc(st.ownerTitle)}</div>
+    ${st.ownerNote ? `<div class="owner-note">${esc(st.ownerNote)}</div>` : ''}
+    <div class="table-wrapper"><table>
+      <thead><tr><th style="width:3%">#</th><th>واحد (مستاجر)</th><th>مالک</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}<th>مانده</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="3">جمع</td>${cols.map(c => `<td>${colSum[c.id] ? fmt(colSum[c.id]) : '—'}</td>`).join('')}<td class="total-cell">${fmt(total)}</td></tr></tfoot>
+    </table></div></div>`;
+}
+window.toggleOwnerTable = function() {
+  if (!isAdmin) return;
+  appData.settings.showOwnerTable = !appData.settings.showOwnerTable;
+  saveData();
 }
 
 // ═══════════ توابع ثبت پرداخت (واریزی) ═══════════
-window.openPaymentModal = function(id) {
+window.openPaymentModal = function(id, scope = 'tenant') {
   if (!isAdmin) return;
-  const name = appData.people.find(p => p.id === id)?.name || '';
-  document.getElementById('paymentPersonName').innerText = `شخص: ${name}`;
+  const person = appData.people.find(p => p.id === id);
+  const name = person?.name || '';
+  document.getElementById('paymentPersonName').innerText = scope === 'owner' ? `سهم مالک (${person?.landlord || '—'}) — واحد: ${name}` : `شخص: ${name}`;
   document.getElementById('paymentAmountInput').value = '';
   
   const today = new Date().toLocaleDateString('fa-IR');
@@ -288,7 +436,7 @@ window.openPaymentModal = function(id) {
   const select = document.getElementById('paymentColumnSelect');
   select.innerHTML = '';
   
-  appData.columns.forEach(col => {
+  colsFor(person, scope).forEach(col => {
     const key = `${id}:${col.id}`;
     const amount = appData.amounts[key] || 0;
     const isPaid = appData.paid[key] || false;
@@ -317,6 +465,7 @@ window.openPaymentModal = function(id) {
   renderPaymentHistory(id);
   
   document.getElementById('paymentModal').dataset.personId = id;
+  document.getElementById('paymentModal').dataset.scope = scope;
   document.getElementById('paymentModal').classList.add('active');
   setTimeout(() => document.getElementById('paymentAmountInput').focus(), 300);
 }
@@ -328,14 +477,14 @@ function renderPaymentHistory(personId) {
   let hasHistory = false;
   if (appData.partialPayments && appData.partialPayments[personId]) {
     for (const colId in appData.partialPayments[personId]) {
-      appData.partialPayments[personId][colId].forEach((p, index) => {
+      Object.values(appData.partialPayments[personId][colId]).forEach((p, index) => {
         hasHistory = true;
         const col = appData.columns.find(c => c.id === colId);
         const colName = col ? col.label : 'نامشخص';
         
         const li = document.createElement('li');
         li.innerHTML = `
-          <span style="font-size:9pt;">${esc(p.date)} - <b style="color:var(--success);">${fmt(p.amount)} تومان</b> (بابت: ${esc(colName)})</span>
+          <span style="font-size:9pt;">${esc(p.date)} - <b style="color:var(--success);">${fmt(p.amount)} تومان</b> (بابت: ${esc(colName)})${p.source === 'credit' ? ' 💳 از اعتبار' : ''}${p.note ? ' — ' + esc(p.note) : ''}</span>
           <button class="btn-reset-user" onclick="deletePayment('${personId}', '${colId}', ${index})" style="padding: 2px 8px; font-size: 8pt;">حذف</button>
         `;
         list.appendChild(li);
@@ -354,7 +503,8 @@ window.deletePayment = async function(personId, colId, index) {
   if (!ok) return;
   
   appData.partialPayments[personId][colId] = Object.values(appData.partialPayments[personId][colId]);
-  appData.partialPayments[personId][colId].splice(index, 1);
+  const removed = appData.partialPayments[personId][colId].splice(index, 1)[0];
+  if (removed && removed.ledgerId) appData.ledger[personId] = ledgerOf(personId).filter(e => e.id !== removed.ledgerId); // اعتبار برمی‌گردد
   if (appData.partialPayments[personId][colId].length === 0) {
     delete appData.partialPayments[personId][colId];
   }
@@ -374,6 +524,7 @@ window.closePaymentModal = function() {
 window.confirmAddPayment = async function() {
   if (!isAdmin) return;
   const personId = document.getElementById('paymentModal').dataset.personId;
+  const scope = document.getElementById('paymentModal').dataset.scope || 'tenant';
   const firstCol = document.getElementById('paymentColumnSelect').value;
   const amount = parseInt(document.getElementById('paymentAmountInput').value);
   const date = document.getElementById('paymentDateInput').value.trim();
@@ -381,7 +532,7 @@ window.confirmAddPayment = async function() {
   if (!amount || amount <= 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً یک مبلغ معتبر وارد کنید.'); return; }
   if (!date) { notify('warning', 'تاریخ وارد نشده', 'لطفاً تاریخ پرداخت را وارد کنید.'); return; }
 
-  const cells = appData.columns
+  const cells = colsFor(appData.people.find(p => p.id === personId), scope)
     .map(col => ({ col, rem: remainingOf(personId, col.id) }))
     .filter(c => c.rem > 0);
   if (!cells.length) { notify('info', 'بدهی باقی‌مانده ندارد', 'تمام بدهی‌های این شخص تسویه شده است.'); return; }
@@ -419,7 +570,7 @@ window.confirmAddPayment = async function() {
 
   saveData();
   document.getElementById('paymentAmountInput').value = '';
-  openPaymentModal(personId);
+  openPaymentModal(personId, scope);
   render();
   showDialog({ type: 'success', title: 'واریزی ثبت شد', message: `مبلغ ${fmt(amount)} تومان با موفقیت کسر شد.`, confirmText: 'باشه' });
 }
@@ -458,15 +609,52 @@ window.confirmEditPerson = function() {
   }
 }
 
-window.togglePaid = function(id, colId) {
+window.togglePaid = async function(id, colId) {
   if (!isAdmin) return;
   const key = `${id}:${colId}`;
-  
-  if (appData.paid[key]) {
-    delete appData.paid[key];
-  } else {
-    appData.paid[key] = true;
+
+  if (appData.paid[key]) { delete appData.paid[key]; saveData(); return; }
+
+  const person = appData.people.find(p => p.id === id);
+  const col = appData.columns.find(c => c.id === colId);
+  const bal = creditBalance(id), rem = remainingOf(id, colId);
+
+  // اگر ساکن اعتبار دارد، به‌جای تسویه‌ی نقدی از اعتبارش کسر می‌شود
+  if (appData.settings.autoCreditClick && person && col && !isLandlordCharge(person, col) && bal > 0 && rem > 0) {
+    const note = autoNote(id, col);
+    if (bal >= rem) {
+      applyCredit(id, colId, rem, note);
+      saveData();
+      toast(`✅ ${fmt(rem)} تومان از اعتبار «${person.name}» کسر شد`, `${note} — اعتبار باقی‌مانده: ${fmt(creditBalance(id))}`);
+      return;
+    }
+    const ok = await showDialog({
+      type: 'info', icon: '💳', title: `اعتبار «${person.name}» کامل نیست`,
+      message: `${note}\nکل اعتبار کسر می‌شود و باقی‌مانده‌ی بدهی می‌ماند. برای تسویه‌ی نقدی از دکمه‌ی 💵 استفاده کنید.`,
+      rows: [['اعتبار فعلی', fmt(bal) + ' تومان'], ['بدهی این ستون', fmt(rem) + ' تومان']],
+      total: ['می‌ماند', fmt(rem - bal) + ' تومان'], confirmText: 'کسر کل اعتبار', cancelText: 'انصراف'
+    });
+    if (!ok) return;
+    applyCredit(id, colId, bal, note);
+    saveData();
+    toast(`${fmt(bal)} تومان از اعتبار «${person.name}» کسر شد`, `${note} — ${fmt(rem - bal)} تومان باقی ماند`);
+    return;
   }
+
+  appData.paid[key] = true;
+  saveData();
+}
+
+// لغو کسر از اعتبار برای یک خانه (مبلغ به اعتبار برمی‌گردد)
+window.undoCredit = async function(pid, cid) {
+  if (!isAdmin) return;
+  const ok = await showDialog({ type: 'danger', title: 'لغو کسر از اعتبار؟', message: 'مبلغ کسرشده به اعتبار ساکن برمی‌گردد و بدهی این ستون دوباره ظاهر می‌شود.', confirmText: 'بله، لغو شود', cancelText: 'انصراف' });
+  if (!ok) return;
+  const list = Object.values(appData.partialPayments?.[pid]?.[cid] || []);
+  const ids = list.filter(p => p.source === 'credit').map(p => p.ledgerId);
+  const rest = list.filter(p => p.source !== 'credit');
+  if (rest.length) appData.partialPayments[pid][cid] = rest; else if (appData.partialPayments[pid]) delete appData.partialPayments[pid][cid];
+  appData.ledger[pid] = ledgerOf(pid).filter(e => !ids.includes(e.id));
   saveData();
 }
 
@@ -530,6 +718,7 @@ window.confirmAddColumn = function() {
     const special = type === 'month' && appData.rates[p.id];
     appData.amounts[`${p.id}:${newCol.id}`] = special ? special.monthly : amount;
   });
+  autoApplyCredit(newCol);
   saveData(); closeAddColumnModal();
 }
 
@@ -548,6 +737,7 @@ window.confirmDeletePerson = function() {
   Object.keys(appData.amounts).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.amounts[k]; });
   Object.keys(appData.paid).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.paid[k]; });
   if (appData.partialPayments) delete appData.partialPayments[pendingDeletePersonId];
+  delete appData.ledger[pendingDeletePersonId];
   saveData(); closeDeletePersonModal();
 }
 
@@ -574,12 +764,14 @@ window.confirmDeleteColumn = function() {
     });
   }
   
+  Object.keys(appData.ledger).forEach(pid => { appData.ledger[pid] = ledgerOf(pid).filter(e => e.colId !== pendingDeleteColumnId); });
   saveData(); closeDeleteColumnModal();
 }
 
 
 // ═══════════ پنل مدیریت ═══════════
-let panelTab = 'rates';
+let panelTab = 'people';
+const PANEL_TABS = [['people','👥 ساکنین'],['cols','🧾 هزینه‌ها و ستون‌ها'],['credit','💳 اعتبار ساکنین'],['rates','💰 نرخ ویژه'],['cell','✏️ ویرایش خانه‌ها'],['settings','⚙️ تنظیمات']];
 window.openAdminPanel = function() {
   if (!isAdmin) return;
   let el = document.getElementById('adminPanel');
@@ -628,6 +820,10 @@ function renderPanel() {
         <button class="btn btn-success" style="width:100%" onclick="saveRate()">ذخیره و اعمال</button>
         <div class="pn-hint">از این به بعد هر ماهِ جدید برای این ساکن خودکار با همین نرخ ثبت می‌شود. یادداشت در دیتابیس برای همه قابل دیدن است؛ مطلب حساس ننویسید.</div></div>
     </div>`;
+  } else if (panelTab === 'people') { body = peopleTab();
+  } else if (panelTab === 'cols') { body = colsTab();
+  } else if (panelTab === 'credit') { body = creditsTab();
+  } else if (panelTab === 'settings') { body = settingsTab();
   } else {
     body = `<div class="pn-section"><div class="pn-box"><h4>✏️ ویرایش مبلغ هر خانه‌ی جدول</h4>
       <div class="form-group"><label>ساکن:</label><select id="pnCellPerson" class="form-control" onchange="fillCell()">${personOpts()}</select></div>
@@ -641,12 +837,253 @@ function renderPanel() {
   box.innerHTML = `
     <div class="modal-header"><h3>⚙️ پنل مدیریت</h3><button class="close-btn" onclick="closeAdminPanel()">&times;</button></div>
     <div class="modal-body">
-      <div class="pn-tabs">
-        <button class="${panelTab === 'rates' ? 'on' : ''}" onclick="setPanelTab('rates')">💰 نرخ ویژه ساکنین</button>
-        <button class="${panelTab === 'cell' ? 'on' : ''}" onclick="setPanelTab('cell')">✏️ ویرایش خانه‌ها</button>
-      </div>${body}
+      <div class="pn-tabs">${PANEL_TABS.map(([k, l]) => `<button class="${panelTab === k ? 'on' : ''}" onclick="setPanelTab('${k}')">${l}</button>`).join('')}</div>${body}
     </div>`;
   if (panelTab === 'cell') fillCell();
+}
+
+
+// ─── تب ساکنین ───
+function peopleTab() {
+  const rows = appData.people.map(p => `<div class="pn-row">
+    <input class="form-control" value="${esc(p.name)}" onchange="pnPerson('${p.id}','name',this.value)">
+    <select class="form-control" onchange="pnPerson('${p.id}','role',this.value)">
+      <option value="owner" ${!isTenant(p) ? 'selected' : ''}>مالک / ساکنِ ملک خود</option>
+      <option value="tenant" ${isTenant(p) ? 'selected' : ''}>مستاجر</option></select>
+    ${isTenant(p) ? `<input class="form-control" placeholder="نام مالک" value="${esc(p.landlord || '')}" onchange="pnPerson('${p.id}','landlord',this.value)">` : '<span></span>'}
+    <button class="pn-del" onclick="pnDeletePerson('${p.id}')">حذف</button></div>`).join('');
+  return `<div class="pn-section">
+    <div class="pn-box"><h4>👥 ساکنین (${appData.people.length.toLocaleString('fa-IR')} واحد)</h4>${rows || '<div class="pn-empty">ساکنی وجود ندارد</div>'}
+      <div class="pn-hint">«مالک / ساکن» همه‌ی هزینه‌ها را خودش می‌پردازد. برای «مستاجر»، هزینه‌هایی که «بر عهده‌ی مالک» تعیین کرده‌اید به جدول مالکین (زیر جدول اصلی) منتقل می‌شود. تغییرات همان لحظه ذخیره می‌شوند.</div></div>
+    <div class="pn-box"><h4>➕ افزودن ساکن</h4>
+      <div class="pn-row"><input id="pnNewName" class="form-control" placeholder="نام واحد / شخص">
+        <select id="pnNewRole" class="form-control"><option value="owner">مالک / ساکن</option><option value="tenant">مستاجر</option></select>
+        <input id="pnNewLandlord" class="form-control" placeholder="نام مالک (برای مستاجر)">
+        <button class="btn btn-success" onclick="pnAddPerson()">افزودن</button></div></div></div>`;
+}
+window.pnPerson = function(id, field, value) {
+  if (!isAdmin) return;
+  const p = appData.people.find(x => x.id === id); if (!p) return;
+  value = value.trim();
+  if (field === 'name' && !value) { notify('warning', 'نام خالی است', 'نام نمی‌تواند خالی باشد.'); renderPanel(); return; }
+  p[field] = value;
+  saveData();
+  if (field === 'role') renderPanel();
+}
+window.pnAddPerson = function() {
+  if (!isAdmin) return;
+  const name = document.getElementById('pnNewName').value.trim();
+  if (!name) { notify('warning', 'نام خالی است', 'لطفاً نام را وارد کنید.'); return; }
+  const role = document.getElementById('pnNewRole').value;
+  const landlord = document.getElementById('pnNewLandlord').value.trim();
+  appData.people.push({ id: 'p_' + Date.now(), name, role, landlord });
+  saveData(); renderPanel();
+}
+window.pnDeletePerson = async function(id) {
+  const p = appData.people.find(x => x.id === id); if (!p) return;
+  const ok = await showDialog({ type: 'danger', title: `حذف «${p.name}»؟`, message: 'این شخص و تمام سوابق مالی او پاک می‌شود. پیشنهاد می‌شود قبلش از «تنظیمات» پشتیبان بگیرید.', confirmText: 'بله، حذف شود', cancelText: 'انصراف' });
+  if (!ok) return;
+  pendingDeletePersonId = id; confirmDeletePerson(); renderPanel();
+}
+
+// ─── تب هزینه‌ها و ستون‌ها ───
+function colsTab() {
+  const payerSel = (v) => `<option value="tenant" ${v !== 'owner' ? 'selected' : ''}>بر عهده‌ی ساکن / مستاجر</option><option value="owner" ${v === 'owner' ? 'selected' : ''}>بر عهده‌ی مالک</option>`;
+  const rows = appData.columns.map((c, i) => `<div class="pn-row">
+    <input class="form-control" value="${esc(c.label)}" onchange="pnCol('${c.id}','label',this.value)">
+    <select class="form-control" onchange="pnCol('${c.id}','payer',this.value)">${payerSel(c.payer)}</select>
+    <span class="pn-arrows"><button onclick="pnMoveCol(${i},-1)" title="جلوتر">▲</button><button onclick="pnMoveCol(${i},1)" title="عقب‌تر">▼</button></span>
+    <button class="pn-del" onclick="pnDeleteCol('${c.id}')">حذف</button></div>`).join('');
+  return `<div class="pn-section">
+    <div class="pn-box"><h4>🧾 ستون‌های جدول (به ترتیب نمایش)</h4>${rows || '<div class="pn-empty">ستونی وجود ندارد</div>'}
+      <div class="pn-hint">«بر عهده‌ی مالک»: برای واحدهای مستاجر، این ستون در جدول اصلی «با مالک» نشان داده می‌شود و مبلغش خودکار در جدول مالکین ثبت می‌شود. برای ساکنِ مالک، همه‌ی ستون‌ها عادی حساب می‌شوند.</div></div>
+    <div class="pn-box"><h4>➕ افزودن ستون</h4>
+      <div class="form-group"><label>نام ستون:</label><input id="pnColName" class="form-control" placeholder="مثلاً: تعمیر آسانسور"></div>
+      <div class="pn-row" style="grid-template-columns:1fr 1fr;">
+        <select id="pnColType" class="form-control"><option value="fixed">هزینه / بدهی ثابت</option><option value="month">شارژ ماهانه</option></select>
+        <select id="pnColPayer" class="form-control">${payerSel('tenant')}</select></div>
+      <div class="form-group"><label>مبلغ برای هر واحد (تومان):</label><input id="pnColAmount" type="number" class="form-control" value="0" step="10000"></div>
+      <button class="btn btn-success" style="width:100%" onclick="pnAddCol()">افزودن ستون</button>
+      <div class="pn-hint">برای «شارژ ماهانه» نرخ ویژه‌ی هر ساکن خودکار اعمال می‌شود. بعداً می‌توانید مبلغ هر خانه را در «ویرایش خانه‌ها» تغییر دهید.</div></div></div>`;
+}
+window.pnCol = function(id, field, value) {
+  if (!isAdmin) return;
+  const c = appData.columns.find(x => x.id === id); if (!c) return;
+  value = value.trim();
+  if (field === 'label' && !value) { notify('warning', 'نام خالی است', 'نام ستون نمی‌تواند خالی باشد.'); renderPanel(); return; }
+  c[field] = value; saveData();
+}
+window.pnMoveCol = function(i, d) {
+  if (!isAdmin) return;
+  const j = i + d; if (j < 0 || j >= appData.columns.length) return;
+  [appData.columns[i], appData.columns[j]] = [appData.columns[j], appData.columns[i]];
+  saveData(); renderPanel();
+}
+window.pnAddCol = function() {
+  if (!isAdmin) return;
+  const label = document.getElementById('pnColName').value.trim();
+  const type = document.getElementById('pnColType').value;
+  const payer = document.getElementById('pnColPayer').value;
+  const amount = parseInt(document.getElementById('pnColAmount').value) || 0;
+  if (!label) { notify('warning', 'نام خالی است', 'لطفاً نام ستون را وارد کنید.'); return; }
+  const col = { id: 'c_' + Date.now(), label, type, payer };
+  appData.columns.push(col);
+  appData.people.forEach(p => {
+    const special = type === 'month' && appData.rates[p.id];
+    appData.amounts[`${p.id}:${col.id}`] = special ? special.monthly : (type === 'month' && !amount ? appData.baseCharge : amount);
+  });
+  autoApplyCredit(col);
+  saveData(); renderPanel();
+}
+window.pnDeleteCol = async function(id) {
+  const c = appData.columns.find(x => x.id === id); if (!c) return;
+  const ok = await showDialog({ type: 'danger', title: `حذف ستون «${c.label}»؟`, message: 'مبلغ‌ها و واریزی‌های این ستون برای همه‌ی ساکنین پاک می‌شود. پیشنهاد می‌شود قبلش پشتیبان بگیرید.', confirmText: 'بله، حذف شود', cancelText: 'انصراف' });
+  if (!ok) return;
+  pendingDeleteColumnId = id; confirmDeleteColumn(); renderPanel();
+}
+
+
+// ─── تب اعتبار ساکنین ───
+const LEDGER_LABEL = { deposit: 'اعتبار (واریزی اضافه)', deduct: 'کسر از اعتبار', refund: 'برگشت وجه به ساکن' };
+function creditsTab() {
+  if (!appData.people.some(p => p.id === creditPerson)) {
+    creditPerson = (appData.people.find(p => creditBalance(p.id) > 0) || appData.people[0] || {}).id || null;
+  }
+  const withCredit = appData.people.filter(p => creditBalance(p.id) > 0 || ledgerOf(p.id).length);
+  const totalCredit = appData.people.reduce((s, p) => s + Math.max(0, creditBalance(p.id)), 0);
+  const ov = withCredit.map(p => `<div class="pn-flex" style="margin-bottom:6px;">
+      <span><b>${esc(p.name)}</b> — اعتبار: <b style="color:#047857">${fmt(creditBalance(p.id))}</b></span>
+      <span style="display:flex; gap:8px; align-items:center; font-size:8.5pt;">کسر خودکار ماه جدید
+        <label class="pn-switch" style="transform:scale(.8)"><input type="checkbox" ${p.autoCredit ? 'checked' : ''} onchange="pnAutoCredit('${p.id}', this.checked)"><span></span></label>
+        <button class="pn-del" style="background:#eef2ff; color:var(--primary)" onclick="pnCreditPerson('${p.id}')">مدیریت</button></span></div>`).join('');
+
+  const p = appData.people.find(x => x.id === creditPerson);
+  let detail = '';
+  if (p) {
+    const bal = creditBalance(p.id);
+    const debtCols = colsFor(p, 'tenant').filter(c => remainingOf(p.id, c.id) > 0);
+    const led = ledgerOf(p.id).slice().reverse().map(e => {
+      const col = appData.columns.find(c => c.id === e.colId);
+      const sign = e.type === 'deposit';
+      return `<tr><td>${esc(e.date)}</td><td>${LEDGER_LABEL[e.type] || ''}${col ? ' — ' + esc(col.label) : ''}${e.note ? `<span class="why">${esc(e.note)}</span>` : ''}</td>
+        <td class="${sign ? 'plus' : 'minus'}">${sign ? '+' : '−'}${fmt(e.amount)}</td>
+        <td><button class="pn-del" onclick="pnDeleteLedger('${p.id}','${e.id}')">حذف</button></td></tr>`;
+    }).join('');
+    detail = `
+      <div class="pn-balance ${bal > 0 ? '' : 'zero'}"><small>اعتبار ${esc(p.name)} نزد مدیر</small><b>${fmt(bal)}</b> <small style="display:inline">تومان</small></div>
+      <div class="pn-box"><h4>➕ ثبت اعتبار (واریزی اضافه)</h4>
+        <div class="pn-grid2"><input id="pcAmount" type="number" class="form-control" placeholder="مبلغ (تومان)" step="10000"><input id="pcDate" class="form-control" value="${todayFa()}"></div>
+        <input id="pcNote" class="form-control" style="margin:8px 0" placeholder="توضیح (مثلاً: پیش‌پرداخت بابت هزینه‌های ساختمان)">
+        <button class="btn btn-success" style="width:100%" onclick="pnAddCredit()">ثبت اعتبار</button></div>
+      <div class="pn-box"><h4>➖ کسر از اعتبار برای تسویه‌ی بدهی</h4>
+        ${debtCols.length ? `<div class="pn-grid2"><select id="pdCol" class="form-control">${debtCols.map(c => `<option value="${c.id}">${esc(c.label)} (مانده: ${fmt(remainingOf(p.id, c.id))})</option>`).join('')}</select>
+          <input id="pdAmount" type="number" class="form-control" placeholder="خالی = حداکثر ممکن" step="10000"></div>
+        <input id="pdNote" class="form-control" style="margin:8px 0" placeholder="بابت چی کسر شد؟ (مثلاً: تعمیر فاضلاب، رنگ همکف)">
+        <div class="pn-grid2"><button class="btn btn-warning" onclick="pnDeduct()">کسر از این ستون</button>
+          <button class="btn btn-primary" onclick="pnDeductAll()">تسویه‌ی خودکار همه‌ی بدهی‌ها</button></div>` : '<div class="pn-empty">این ساکن بدهی باقی‌مانده ندارد.</div>'}
+        <div class="pn-hint">مبلغ کسرشده همان لحظه به‌عنوان «کسر از اعتبار» در خانه‌ی جدول با توضیحش ثبت می‌شود و در دفتر اعتبار پایین می‌ماند. با حذف هر ردیف، مبلغ دوباره به اعتبار برمی‌گردد.</div></div>
+      <div class="pn-box"><h4>↩️ برگشت وجه به ساکن (پرداخت نقدی از اعتبار)</h4>
+        <div class="pn-grid2"><input id="prAmount" type="number" class="form-control" placeholder="مبلغ (تومان)" step="10000"><input id="prNote" class="form-control" placeholder="توضیح (مثلاً: کارت‌به‌کارت شد)"></div>
+        <button class="btn btn-secondary" style="width:100%; margin-top:8px" onclick="pnRefund()">ثبت برگشت وجه</button></div>
+      <div class="pn-box"><h4>📒 دفتر اعتبار ${esc(p.name)}</h4>${led ? `<table class="pn-ledger">${led}</table>` : '<div class="pn-empty">هنوز تراکنشی ثبت نشده است.</div>'}</div>`;
+  }
+  return `<div class="pn-section">
+    <div class="pn-box"><h4>💳 اعتبار ساکنین نزد مدیر — جمع کل: ${fmt(totalCredit)} تومان</h4>
+      ${ov || '<div class="pn-empty">هنوز اعتباری ثبت نشده است.</div>'}
+      <div class="pn-hint">اگر ساکنی بیش از بدهی‌اش پرداخته، مبلغ را به‌عنوان اعتبار ثبت کنید و هر وقت هزینه‌ای شد از همان کسر کنید. با روشن کردن «کسر خودکار»، با ساخته شدن هر ماه جدید، شارژ همان ماه خودکار از اعتبارش کم می‌شود.</div></div>
+    <div class="form-group"><label>ساکن:</label><select class="form-control" onchange="pnCreditPerson(this.value)">${personOpts(creditPerson)}</select></div>
+    ${detail}</div>`;
+}
+window.pnCreditPerson = function(id) { creditPerson = id; renderPanel(); }
+window.pnAutoCredit = function(id, on) {
+  if (!isAdmin) return;
+  const p = appData.people.find(x => x.id === id); if (!p) return;
+  p.autoCredit = !!on; saveData();
+}
+function pnNum(id) { return parseInt(document.getElementById(id)?.value) || 0; }
+window.pnAddCredit = function() {
+  if (!isAdmin) return;
+  const amount = pnNum('pcAmount');
+  if (amount <= 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً مبلغ معتبر وارد کنید.'); return; }
+  addLedger(creditPerson, { type: 'deposit', amount, date: document.getElementById('pcDate').value.trim() || todayFa(), note: document.getElementById('pcNote').value.trim() });
+  saveData(); render(); renderPanel();
+  notify('success', 'اعتبار ثبت شد', `اعتبار فعلی: ${fmt(creditBalance(creditPerson))} تومان`);
+}
+window.pnDeduct = async function() {
+  if (!isAdmin) return;
+  const colId = document.getElementById('pdCol').value;
+  const want = pnNum('pdAmount') || Infinity;
+  const note = document.getElementById('pdNote').value.trim();
+  if (creditBalance(creditPerson) <= 0) { notify('warning', 'اعتباری وجود ندارد', 'ابتدا برای این ساکن اعتبار ثبت کنید.'); return; }
+  const take = applyCredit(creditPerson, colId, want, note);
+  if (!take) { notify('warning', 'کسری انجام نشد', 'اعتبار یا بدهی این ستون صفر است.'); return; }
+  saveData(); render(); renderPanel();
+  notify('success', 'از اعتبار کسر شد', `${fmt(take)} تومان کسر شد.\nاعتبار باقی‌مانده: ${fmt(creditBalance(creditPerson))} تومان`);
+}
+window.pnDeductAll = async function() {
+  if (!isAdmin) return;
+  const p = appData.people.find(x => x.id === creditPerson); if (!p) return;
+  const note = document.getElementById('pdNote').value.trim();
+  let bal = creditBalance(p.id); const plan = [];
+  colsFor(p, 'tenant').forEach(c => { const r = remainingOf(p.id, c.id); const take = Math.min(bal, r); if (take > 0) { plan.push([c, take]); bal -= take; } });
+  if (!plan.length) { notify('warning', 'کسری انجام نشد', 'اعتبار یا بدهی‌ای وجود ندارد.'); return; }
+  const sum = plan.reduce((s, x) => s + x[1], 0);
+  const ok = await showDialog({ type: 'info', icon: '💳', title: `تسویه‌ی خودکار برای «${p.name}»`, message: 'به ترتیب ستون‌ها از اعتبار کم می‌شود:',
+    rows: plan.map(([c, t]) => [c.label, fmt(t) + ' تومان']), total: ['مجموع کسر', fmt(sum) + ' تومان'], confirmText: 'تأیید و کسر', cancelText: 'انصراف' });
+  if (!ok) return;
+  plan.forEach(([c]) => applyCredit(p.id, c.id, Infinity, note));
+  saveData(); render(); renderPanel();
+  notify('success', 'انجام شد', `${fmt(sum)} تومان کسر شد.\nاعتبار باقی‌مانده: ${fmt(creditBalance(p.id))} تومان`);
+}
+window.pnRefund = function() {
+  if (!isAdmin) return;
+  const amount = pnNum('prAmount');
+  if (amount <= 0) { notify('warning', 'مبلغ نامعتبر', 'لطفاً مبلغ معتبر وارد کنید.'); return; }
+  if (amount > creditBalance(creditPerson)) { notify('error', 'بیشتر از اعتبار است', `اعتبار فعلی ${fmt(creditBalance(creditPerson))} تومان است.`); return; }
+  addLedger(creditPerson, { type: 'refund', amount, note: document.getElementById('prNote').value.trim() });
+  saveData(); render(); renderPanel();
+  notify('success', 'برگشت وجه ثبت شد', `اعتبار باقی‌مانده: ${fmt(creditBalance(creditPerson))} تومان`);
+}
+window.pnDeleteLedger = async function(pid, lid) {
+  if (!isAdmin) return;
+  const e = ledgerOf(pid).find(x => x.id === lid); if (!e) return;
+  if (e.type === 'deposit' && creditBalance(pid) - e.amount < 0) { notify('error', 'قابل حذف نیست', 'بخشی از این اعتبار قبلاً کسر یا برگشت داده شده است. ابتدا آن ردیف‌ها را حذف کنید.'); return; }
+  const ok = await showDialog({ type: 'danger', title: 'حذف این ردیف؟', message: e.type === 'deduct' ? 'کسر لغو می‌شود: مبلغ به اعتبار برمی‌گردد و بدهی آن ستون دوباره ظاهر می‌شود.' : 'این ردیف از دفتر اعتبار حذف می‌شود.', confirmText: 'بله، حذف شود', cancelText: 'انصراف' });
+  if (!ok) return;
+  if (e.type === 'deduct' && e.colId && appData.partialPayments[pid]?.[e.colId]) {
+    appData.partialPayments[pid][e.colId] = Object.values(appData.partialPayments[pid][e.colId]).filter(x => x.ledgerId !== lid);
+    if (!appData.partialPayments[pid][e.colId].length) delete appData.partialPayments[pid][e.colId];
+  }
+  appData.ledger[pid] = ledgerOf(pid).filter(x => x.id !== lid);
+  saveData(); render(); renderPanel();
+}
+
+// ─── تب تنظیمات ───
+function settingsTab() {
+  const st = appData.settings;
+  return `<div class="pn-section">
+    <div class="pn-box"><h4>🏠 جدول مالکین (زیر جدول اصلی)</h4>
+      <div class="pn-flex"><span>نمایش برای همه (روشن / خاموش)</span>
+        <label class="pn-switch"><input type="checkbox" ${st.showOwnerTable ? 'checked' : ''} onchange="pnSetting('showOwnerTable', this.checked)"><span></span></label></div>
+      <div class="form-group"><label>عنوان جدول:</label><input class="form-control" value="${esc(st.ownerTitle)}" onchange="pnSetting('ownerTitle', this.value)"></div>
+      <div class="form-group"><label>یادداشت زیر عنوان (اختیاری):</label><input class="form-control" value="${esc(st.ownerNote)}" placeholder="مثلاً: طبق قانون روابط موجر و مستاجر، تعمیرات اساسی با مالک است." onchange="pnSetting('ownerNote', this.value)"></div>
+      <div class="pn-flex"><span>نمایش «اعتبار و کسرها» در نکات زیر جدول</span>
+        <label class="pn-switch"><input type="checkbox" ${st.showCredit ? 'checked' : ''} onchange="pnSetting('showCredit', this.checked)"><span></span></label></div>
+      <div class="pn-flex"><span>دکمه‌ی سطل 🗑 ← کسر خودکار از اعتبار (اگر ساکن اعتبار دارد)</span>
+        <label class="pn-switch"><input type="checkbox" ${st.autoCreditClick ? 'checked' : ''} onchange="pnSetting('autoCreditClick', this.checked)"><span></span></label></div>
+      <div class="pn-hint">این جدول فقط وقتی دیده می‌شود که حداقل یک مستاجر و یک ستونِ «بر عهده‌ی مالک» داشته باشید.</div></div>
+    <div class="pn-box"><h4>📝 نکات عمومی زیر جدول</h4>
+      <textarea class="form-control" rows="4" style="font-family:inherit; font-size:9.5pt;" placeholder="هر خط یک نکته (مثلاً: مهلت پرداخت تا ۱۰ آذر است)" onchange="pnSetting('generalNotes', this.value)">${esc(st.generalNotes)}</textarea>
+      <div class="pn-hint">توضیح خانه‌ها، پرداخت‌های جزئی و کسر از اعتبارها خودکار زیر جدول نوشته می‌شوند؛ اینجا فقط نکات عمومی را بنویسید.</div></div>
+    <div class="pn-box"><h4>💾 پشتیبان‌گیری</h4>
+      <div style="display:flex; gap:8px;"><button class="btn btn-info" style="flex:1" onclick="backupData()">دریافت فایل پشتیبان</button>
+        <button class="btn btn-secondary" style="flex:1" onclick="document.getElementById('pnRestore').click()">بازیابی از فایل</button></div>
+      <input type="file" id="pnRestore" accept=".json" style="display:none" onchange="restoreData(event)"></div></div>`;
+}
+window.pnSetting = function(key, value) {
+  if (!isAdmin) return;
+  appData.settings[key] = typeof value === 'string' ? value.trim() : value;
+  saveData();
 }
 
 window.savePanelBase = function() {
@@ -746,17 +1183,18 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
 // با هر تعداد ستون، جدول به‌اندازه‌ی لازم کوچک می‌شود تا کامل در صفحه بیاید.
 function enterPrintFit() {
   document.body.classList.add('print-fit');
-  const table = document.querySelector('.table-wrapper table');
-  if (!table) return;
-  table.style.zoom = '';
-  const w = table.offsetWidth, h = table.offsetHeight; // خواندن اندازه، چیدمان را به‌روز می‌کند
-  const z = Math.min(1, 1040 / w, 590 / h);            // عرض/ارتفاع قابل چاپ A4 افقی (px)
-  table.style.zoom = z.toFixed(3);
+  const tables = [...document.querySelectorAll('.table-wrapper table')];
+  if (!tables.length) return;
+  const extra = [...document.querySelectorAll('#notesSection .notes-card')];
+  [...tables, ...extra].forEach(el => el.style.zoom = '');
+  const w = Math.max(...tables.map(tb => tb.offsetWidth));
+  const h = tables.reduce((sum, tb) => sum + tb.offsetHeight + 60, 0) + extra.reduce((sum, el) => sum + el.offsetHeight + 20, 0);
+  const z = Math.min(1, 720 / w, 880 / h);             // عرض/ارتفاع قابل چاپ A4 عمودی (px)
+  [...tables, ...extra].forEach(el => el.style.zoom = z.toFixed(3));
 }
 function exitPrintFit() {
   document.body.classList.remove('print-fit');
-  const table = document.querySelector('.table-wrapper table');
-  if (table) table.style.zoom = '';
+  document.querySelectorAll('.table-wrapper table, #notesSection .notes-card').forEach(el => el.style.zoom = '');
 }
 window.addEventListener('beforeprint', enterPrintFit);
 window.addEventListener('afterprint', exitPrintFit);
