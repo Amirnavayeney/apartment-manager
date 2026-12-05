@@ -45,16 +45,7 @@ body {
 .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 20px; position: relative; }
 table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 9.5pt; }
 th, td { padding: 8px 6px; text-align: center; vertical-align: middle; border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); }
-th { 
-  background: #f9fafb; 
-  color: var(--text-muted); 
-  font-weight: 600; 
-  font-size: 8.5pt; 
-  position: sticky; /* تغییر از relative به sticky */
-  top: 0;           /* چسبیدن به بالای صفحه */
-  z-index: 10;      /* قرار گرفتن روی ردیف‌های دیگر */
-  box-shadow: 0 2px 5px -2px rgba(0,0,0,0.1); /* یک سایه ملایم برای زیبایی */
-}
+th { background: #f9fafb; color: var(--text-muted); font-weight: 600; font-size: 8.5pt; position: relative; }
 tbody tr { transition: background 0.2s; }
 tbody tr:hover { background: #f9fafb; }
 td.name { text-align: right; font-weight: 700; color: var(--text-main); padding-right: 12px; min-width: 140px; }
@@ -201,17 +192,38 @@ tfoot td { background: #f8fafc; font-weight: 700; font-size: 9.5pt; border-botto
     white-space: nowrap; /* این خط از شکستن متن‌ها جلوگیری می‌کند */
   }
   
-  /* ستون نام واحد ثابت می‌ماند (Sticky) تا هنگام اسکرول گم نشود */
-  td.name, th:first-child { 
-    position: sticky; 
-    right: 0; 
-    background: #ffffff; 
-    z-index: 2; 
-    box-shadow: -2px 0 5px rgba(0,0,0,0.05); 
-    border-left: 1px solid var(--border);
+  /* ═══ ستون‌های «#» و «نام واحد» در موبایل ثابت می‌مانند (Sticky) ═══ */
+  :root { --idx-w: 38px; }
+
+  /* ستون ۱ (#) — چسبیده به لبه‌ی راست */
+  .table-wrapper thead th:first-child,
+  .table-wrapper tbody td:first-child {
+    position: sticky; right: 0; z-index: 2;
+    width: var(--idx-w); min-width: var(--idx-w); max-width: var(--idx-w);
+    padding-left: 4px; padding-right: 4px;
+    background: #ffffff;
   }
-  th:first-child { z-index: 11; background: #f9fafb; }
-  tbody tr:hover td.name { background: #f9fafb; }
+  /* ستون ۲ (نام واحد) — درست کنار ستون #  */
+  .table-wrapper thead th:nth-child(2),
+  .table-wrapper tbody td:nth-child(2) {
+    position: sticky; right: var(--idx-w); z-index: 2;
+    min-width: 105px; width: auto !important;
+    background: #ffffff;
+    box-shadow: -3px 0 5px -2px rgba(0,0,0,0.12);
+  }
+  /* هدر و فوتر رنگ خودشان را دارند */
+  .table-wrapper thead th:first-child,
+  .table-wrapper thead th:nth-child(2) { background: #f9fafb; z-index: 3; }
+  /* ردیف «جمع» (خانه‌ی اول دو ستون را با هم می‌پوشاند) */
+  .table-wrapper tfoot td:first-child {
+    position: sticky; right: 0; z-index: 2; background: #f8fafc;
+    box-shadow: -3px 0 5px -2px rgba(0,0,0,0.12);
+  }
+  /* در جدول مالکین خانه‌ی «جمع» سه ستون را می‌پوشاند؛ ثابت نشود */
+  #ownerSection tfoot td:first-child { position: static; box-shadow: none; }
+  /* هاور ردیف روی ستون‌های ثابت هم دیده شود */
+  .table-wrapper tbody tr:hover td:first-child,
+  .table-wrapper tbody tr:hover td:nth-child(2) { background: #f9fafb; }
 
   .summary-bar { flex-direction: column; gap: 10px; padding: 10px; }
   .sum-item { justify-content: space-between; width: 100%; }
@@ -329,9 +341,25 @@ td.name { min-width: 110px; }
 .notes-card { margin: 14px 0; padding: 14px 16px; background: #f8fafc; border: 1px solid var(--border); border-right: 4px solid var(--primary); border-radius: 10px; animation: dlgRow .4s ease both; }
 .notes-title { font-weight: 800; font-size: 10.5pt; margin-bottom: 8px; }
 .notes-card ul { margin: 4px 0 0; padding: 0 18px 0 0; }
-.notes-card li { font-size: 10pt; line-height: 1.9; color: #334155; }
+.notes-card li { font-size: 9pt; line-height: 1.9; color: #334155; }
 .notes-general { margin-bottom: 10px !important; padding-bottom: 8px !important; border-bottom: 1px dashed var(--border); }
 .notes-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
-.note-block b { font-size: 12.5pt; color: var(--text-main); }
+.note-block b { font-size: 9.5pt; color: var(--text-main); }
 body.print-fit .notes-card { background: #fff; padding: 8px 10px; margin: 8px 0; }
 body.print-fit .notes-card li { font-size: 8pt; line-height: 1.6; }
+
+/* ═══════════ هدر جدول با اسکرول به پایین ثابت می‌ماند (دسکتاپ + موبایل) ═══════════ */
+/* جدول اصلی خودش اسکرول عمودی دارد تا ردیف عنوان‌ها (# / نام واحد / ستون‌ها) همیشه دیده شود */
+.app-container > .table-wrapper { max-height: 75vh; max-height: 75dvh; overflow: auto; }
+.app-container > .table-wrapper thead th {
+  position: sticky; top: 0; z-index: 4;
+  background: #f9fafb;
+  box-shadow: 0 1px 0 var(--border);
+}
+/* گوشه‌ی بالا-راست (# و نام واحد) روی بقیه‌ی هدر و ستون‌های ثابت بماند */
+.app-container > .table-wrapper thead th:first-child,
+.app-container > .table-wrapper thead th:nth-child(2) { z-index: 6; }
+@media (max-width: 768px) {
+  .app-container > .table-wrapper { max-height: 70vh; max-height: 70dvh; }
+}
+body.print-fit .app-container > .table-wrapper { max-height: none !important; overflow: visible !important; }
