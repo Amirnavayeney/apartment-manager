@@ -246,7 +246,7 @@ function render() {
   thHtml += `<th style="width:15%">مانده بدهی</th><th class="action-col" style="width:3%"></th></tr>`;
   thead.innerHTML = thHtml;
 
-  tbody.innerHTML = '';
+  let bodyHtml = '';
   let visibleCount = 0, grandTotal = 0, sPaidTotal = 0;
   let colSums = {};
   appData.columns.forEach(c => colSums[c.id] = 0);
@@ -313,11 +313,13 @@ function render() {
     
     rowHtml += `<td>${totalHtml}</td><td class="action-col"></td></tr>`;
     
-    tbody.innerHTML += rowHtml;
+    bodyHtml += rowHtml;
     
     if (rowRemaining > 0) visibleCount++;
     grandTotal += rowRemaining;
   });
+
+  tbody.innerHTML = bodyHtml;
 
   let footHtml = `<tr><td colspan="2">جمع</td>`;
   appData.columns.forEach(col => {
@@ -737,7 +739,9 @@ window.confirmDeletePerson = function() {
   Object.keys(appData.amounts).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.amounts[k]; });
   Object.keys(appData.paid).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.paid[k]; });
   if (appData.partialPayments) delete appData.partialPayments[pendingDeletePersonId];
+  Object.keys(appData.details).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.details[k]; });
   delete appData.ledger[pendingDeletePersonId];
+  delete appData.rates[pendingDeletePersonId];
   saveData(); closeDeletePersonModal();
 }
 
@@ -755,6 +759,7 @@ window.confirmDeleteColumn = function() {
   appData.columns = appData.columns.filter(c => c.id !== pendingDeleteColumnId);
   Object.keys(appData.amounts).forEach(k => { if (k.endsWith(':' + pendingDeleteColumnId)) delete appData.amounts[k]; });
   Object.keys(appData.paid).forEach(k => { if (k.endsWith(':' + pendingDeleteColumnId)) delete appData.paid[k]; });
+  Object.keys(appData.details).forEach(k => { if (k.endsWith(':' + pendingDeleteColumnId)) delete appData.details[k]; });
   
   if (appData.partialPayments) {
     appData.people.forEach(p => {
@@ -1163,10 +1168,7 @@ window.restoreData = function(event) {
     try {
       const parsedData = JSON.parse(e.target.result);
       if (parsedData.people && parsedData.columns && parsedData.amounts) {
-        appData = parsedData;
-        if (!appData.paid) appData.paid = {};
-        if (!appData.details) appData.details = {};
-        if (!appData.partialPayments) appData.partialPayments = {};
+        appData = normalize(parsedData);
         saveData(); notify('success', 'بازیابی انجام شد', 'اطلاعات با موفقیت بازیابی شد.');
       } else { notify('error', 'فایل معتبر نیست', 'ساختار فایل پشتیبان درست نیست.'); }
     } catch (err) { notify('error', 'خطا در خواندن فایل', 'فایل انتخاب‌شده خوانده نشد.'); }
