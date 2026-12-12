@@ -246,7 +246,7 @@ function render() {
   thHtml += `<th style="width:15%">مانده بدهی</th><th class="action-col" style="width:3%"></th></tr>`;
   thead.innerHTML = thHtml;
 
-  let bodyHtml = '';
+  tbody.innerHTML = '';
   let visibleCount = 0, grandTotal = 0, sPaidTotal = 0;
   let colSums = {};
   appData.columns.forEach(c => colSums[c.id] = 0);
@@ -254,7 +254,7 @@ function render() {
   appData.people.forEach((person, index) => {
     let rowRemaining = 0;
     
-    let rowHtml = `<tr><td>${(index + 1).toLocaleString('fa-IR')}</td>`;
+    let rowHtml = `<tr data-pid="${person.id}"><td>${(index + 1).toLocaleString('fa-IR')}</td>`;
     
     rowHtml += `<td class="name"><div class="name-wrap">
       <span>${esc(person.name)}</span>
@@ -313,13 +313,11 @@ function render() {
     
     rowHtml += `<td>${totalHtml}</td><td class="action-col"></td></tr>`;
     
-    bodyHtml += rowHtml;
+    tbody.innerHTML += rowHtml;
     
     if (rowRemaining > 0) visibleCount++;
     grandTotal += rowRemaining;
   });
-
-  tbody.innerHTML = bodyHtml;
 
   let footHtml = `<tr><td colspan="2">جمع</td>`;
   appData.columns.forEach(col => {
@@ -340,9 +338,10 @@ function render() {
 
 // ═══════════ جدول مالکین (واحدهای اجاره‌ای) ═══════════
 // ═══════════ نکات زیر جدول (خودکار) ═══════════
-function buildNotes() {
+function buildNotes(onlyId) {
   const st = appData.settings, blocks = [];
   appData.people.forEach(p => {
+    if (onlyId && p.id !== onlyId) return;
     const lines = [];
     appData.columns.forEach(col => {
       const key = `${p.id}:${col.id}`;
@@ -403,7 +402,7 @@ function renderOwnerTable() {
       return `<td><span class="amt">${fmt(r)}${ps > 0 ? '<sup class="nref">*</sup>' : ''}</span>${isAdmin ? `<button class="tog-btn" onclick="togglePaid('${p.id}','${c.id}')">${TRASH_SVG}</button>` : ''}</td>`;
     }).join('');
     total += rem;
-    return `<tr><td>${(i + 1).toLocaleString('fa-IR')}</td>
+    return `<tr data-pid="${p.id}"><td>${(i + 1).toLocaleString('fa-IR')}</td>
       <td class="name"><div class="name-wrap"><span>${esc(p.name)}</span>${isAdmin ? `<div style="display:flex; gap:2px;"><button class="th-btn" onclick="openPaymentModal('${p.id}','owner')" title="ثبت واریزی مالک">${MONEY_SVG}</button></div>` : ''}</div></td>
       <td>${esc(p.landlord || '—')}</td>${tds}
       <td>${rem > 0 ? `<span class="total-cell">${fmt(rem)}</span>` : '<span class="badge-settled">تسویه شد</span>'}</td></tr>`;
@@ -739,9 +738,7 @@ window.confirmDeletePerson = function() {
   Object.keys(appData.amounts).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.amounts[k]; });
   Object.keys(appData.paid).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.paid[k]; });
   if (appData.partialPayments) delete appData.partialPayments[pendingDeletePersonId];
-  Object.keys(appData.details).forEach(k => { if (k.startsWith(pendingDeletePersonId + ':')) delete appData.details[k]; });
   delete appData.ledger[pendingDeletePersonId];
-  delete appData.rates[pendingDeletePersonId];
   saveData(); closeDeletePersonModal();
 }
 
@@ -759,7 +756,6 @@ window.confirmDeleteColumn = function() {
   appData.columns = appData.columns.filter(c => c.id !== pendingDeleteColumnId);
   Object.keys(appData.amounts).forEach(k => { if (k.endsWith(':' + pendingDeleteColumnId)) delete appData.amounts[k]; });
   Object.keys(appData.paid).forEach(k => { if (k.endsWith(':' + pendingDeleteColumnId)) delete appData.paid[k]; });
-  Object.keys(appData.details).forEach(k => { if (k.endsWith(':' + pendingDeleteColumnId)) delete appData.details[k]; });
   
   if (appData.partialPayments) {
     appData.people.forEach(p => {
@@ -1168,7 +1164,10 @@ window.restoreData = function(event) {
     try {
       const parsedData = JSON.parse(e.target.result);
       if (parsedData.people && parsedData.columns && parsedData.amounts) {
-        appData = normalize(parsedData);
+        appData = parsedData;
+        if (!appData.paid) appData.paid = {};
+        if (!appData.details) appData.details = {};
+        if (!appData.partialPayments) appData.partialPayments = {};
         saveData(); notify('success', 'بازیابی انجام شد', 'اطلاعات با موفقیت بازیابی شد.');
       } else { notify('error', 'فایل معتبر نیست', 'ساختار فایل پشتیبان درست نیست.'); }
     } catch (err) { notify('error', 'خطا در خواندن فایل', 'فایل انتخاب‌شده خوانده نشد.'); }
@@ -1200,3 +1199,92 @@ function exitPrintFit() {
 }
 window.addEventListener('beforeprint', enterPrintFit);
 window.addEventListener('afterprint', exitPrintFit);
+
+// ═══════════ کارت جزئیات واحد: نگه داشتن انگشت (یا ماوس) روی هر ردیف ═══════════
+let unitPid = null;
+function unitCardHtml(p) {
+  const st = appData.settings;
+  const cols = appData.columns;
+  const mine = colsFor(p, 'tenant');
+  const ownerCols = isTenant(p) ? colsFor(p, 'owner') : [];
+  const rem = mine.reduce((sum, c) => sum + remainingOf(p.id, c.id), 0);
+  const paid = mine.reduce((sum, c) => sum + Math.max(0, (appData.amounts[`${p.id}:${c.id}`] || 0) - remainingOf(p.id, c.id)), 0);
+  const ownerRem = ownerCols.reduce((sum, c) => sum + remainingOf(p.id, c.id), 0);
+  const bal = creditBalance(p.id);
+  const tiles = `<div class="uc-tiles">
+    <div class="uc-tile ${rem > 0 ? 'bad' : 'good'}"><small>جمع مانده بدهی</small><b>${rem > 0 ? fmt(rem) : 'تسویه ✓'}</b></div>
+    <div class="uc-tile"><small>پرداخت / تسویه‌شده</small><b>${fmt(paid)}</b></div>
+    <div class="uc-tile ${st.showCredit && bal > 0 ? 'good' : ''}"><small>اعتبار</small><b>${st.showCredit ? fmt(Math.max(0, bal)) : '—'}</b></div></div>`;
+  const rows = cols.map((col, i) => {
+    const key = `${p.id}:${col.id}`;
+    const amount = appData.amounts[key] || 0;
+    const r = remainingOf(p.id, col.id);
+    const ps = partialSum(p.id, col.id), cs = creditSum(p.id, col.id);
+    const subs = [];
+    if (appData.details[key] && r > 0) subs.push(esc(appData.details[key]));
+    if (cs > 0) subs.push(`💳 کسر از اعتبار: ${fmt(cs)}`);
+    if (ps - cs > 0) subs.push(`پرداخت شده: ${fmt(ps - cs)}`);
+    let val;
+    if (isLandlordCharge(p, col)) { val = `<span class="ll-tag">با مالک</span>`; if (amount) subs.unshift(`سهم مالک: ${fmt(amount)}`); }
+    else if (NOT_APPLICABLE.includes(key)) val = '<span class="uc-val muted">—</span>';
+    else if (amount === 0) val = col.type === 'fixed' ? '<span class="uc-val green">✓ تسویه</span>' : '<span class="uc-val muted">—</span>';
+    else if (r <= 0) { val = '<span class="uc-val green">✓ تسویه</span>'; subs.unshift(`مبلغ: ${fmt(amount)}`); }
+    else val = `<span class="uc-val red">${fmt(r)}</span>`;
+    return `<div class="uc-row" style="animation-delay:${0.12 + i * 0.045}s"><span class="uc-label">${esc(col.label)}${subs.map(x => `<span class="uc-sub">${x}</span>`).join('')}</span>${val}</div>`;
+  }).join('');
+  const notes = (buildNotes(p.id)[0] || { lines: [] }).lines;
+  return `<div class="uc-head">
+      <button class="uc-btn" onclick="unitStep(-1)" title="واحد قبلی">›</button>
+      <div class="uc-title"><b>${esc(p.name)}</b><small>${isTenant(p) ? 'مستاجر' + (p.landlord ? ' — مالک: ' + esc(p.landlord) : '') : 'مالک / ساکن'}${ownerRem > 0 ? ' · سهم مالک: ' + fmt(ownerRem) : ''}</small></div>
+      <button class="uc-btn" onclick="unitStep(1)" title="واحد بعدی">‹</button>
+      <button class="uc-btn" onclick="closeUnitCard()" title="بستن">✕</button></div>
+    ${tiles}<div class="uc-list">${rows}</div>
+    ${notes.length ? `<div class="uc-notes"><b>📝 نکات</b><ul>${notes.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}
+    <div class="uc-foot">${isAdmin ? `<button class="btn btn-success" onclick="unitPay()">💵 ثبت واریزی</button>` : ''}<button class="btn btn-secondary" onclick="closeUnitCard()">بستن</button></div>`;
+}
+function openUnitCard(pid, y) {
+  const p = appData.people.find(x => x.id === pid); if (!p) return;
+  unitPid = pid;
+  let ov = document.getElementById('unitOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'unitOverlay'; ov.className = 'unit-overlay';
+    ov.innerHTML = '<div class="unit-card"></div>';
+    ov.addEventListener('click', e => { if (e.target === ov) closeUnitCard(); });
+    document.body.appendChild(ov);
+  }
+  const card = ov.firstElementChild;
+  card.innerHTML = unitCardHtml(p);
+  card.scrollTop = 0;
+  if (y != null) card.style.setProperty('--dy', Math.max(-220, Math.min(220, (y - window.innerHeight / 2) * 0.6)) + 'px');
+  requestAnimationFrame(() => ov.classList.add('active'));
+}
+window.closeUnitCard = function() { unitPid = null; document.getElementById('unitOverlay')?.classList.remove('active'); }
+window.unitStep = function(d) {
+  const i = appData.people.findIndex(p => p.id === unitPid); if (i < 0) return;
+  const n = appData.people[(i + d + appData.people.length) % appData.people.length];
+  openUnitCard(n.id, null);
+}
+window.unitPay = function() { const id = unitPid; closeUnitCard(); if (id) openPaymentModal(id); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && unitPid && !dlgResolve) closeUnitCard(); });
+
+(function setupLongPress() {
+  const HOLD_MS = 550, MOVE_TOL = 10;
+  let timer = null, pre = null, row = null, sx = 0, sy = 0;
+  const cancel = () => { clearTimeout(timer); clearTimeout(pre); if (row) row.classList.remove('holding'); row = null; };
+  document.addEventListener('pointerdown', e => {
+    if (e.button > 0 || e.target.closest('button, input, select, textarea, a')) return;
+    const tr = e.target.closest('tr[data-pid]'); if (!tr || !appData) return;
+    cancel(); row = tr; sx = e.clientX; sy = e.clientY;
+    pre = setTimeout(() => row && row.classList.add('holding'), 150);
+    timer = setTimeout(() => {
+      const pid = row.dataset.pid, y = row.getBoundingClientRect().top + row.offsetHeight / 2;
+      cancel();
+      try { navigator.vibrate && navigator.vibrate(18); window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium'); } catch (_) {}
+      openUnitCard(pid, y);
+    }, HOLD_MS);
+  });
+  document.addEventListener('pointermove', e => { if (row && Math.hypot(e.clientX - sx, e.clientY - sy) > MOVE_TOL) cancel(); });
+  ['pointerup', 'pointercancel', 'scroll'].forEach(ev => document.addEventListener(ev, cancel, true));
+  document.addEventListener('contextmenu', e => { if (e.target.closest('tr[data-pid]')) e.preventDefault(); });
+})();
