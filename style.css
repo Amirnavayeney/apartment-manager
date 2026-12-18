@@ -45,16 +45,7 @@ body {
 .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 20px; position: relative; }
 table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 9.5pt; }
 th, td { padding: 8px 6px; text-align: center; vertical-align: middle; border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); }
-th { 
-  background: #f9fafb; 
-  color: var(--text-muted); 
-  font-weight: 600; 
-  font-size: 8.5pt; 
-  position: sticky; /* تغییر از relative به sticky */
-  top: 0;           /* چسبیدن به بالای صفحه */
-  z-index: 10;      /* قرار گرفتن روی ردیف‌های دیگر */
-  box-shadow: 0 2px 5px -2px rgba(0,0,0,0.1); /* یک سایه ملایم برای زیبایی */
-}
+th { background: #f9fafb; color: var(--text-muted); font-weight: 600; font-size: 8.5pt; position: relative; }
 tbody tr { transition: background 0.2s; }
 tbody tr:hover { background: #f9fafb; }
 td.name { text-align: right; font-weight: 700; color: var(--text-main); padding-right: 12px; min-width: 140px; }
@@ -201,22 +192,16 @@ tfoot td { background: #f8fafc; font-weight: 700; font-size: 9.5pt; border-botto
     white-space: nowrap; /* این خط از شکستن متن‌ها جلوگیری می‌کند */
   }
   
-  /* ستون نام واحد (ستون اول) */
+  /* ستون نام واحد ثابت می‌ماند (Sticky) تا هنگام اسکرول گم نشود */
   td.name, th:first-child { 
     position: sticky; 
     right: 0; 
     background: #ffffff; 
-    z-index: 5; /* بالاتر از سلول‌های عادی */
+    z-index: 2; 
     box-shadow: -2px 0 5px rgba(0,0,0,0.05); 
     border-left: 1px solid var(--border);
   }
- /* هدر ستون اول (گوشه بالا-راست) */
-  th:first-child { 
-    z-index: 15; /* باید از بقیه هدرها بالاتر باشد تا روی آن‌ها بیفتد */
-    background: #f9fafb; 
-    top: 0;
-    right: 0;
-  }
+  th:first-child { z-index: 3; background: #f9fafb; }
   tbody tr:hover td.name { background: #f9fafb; }
 
   .summary-bar { flex-direction: column; gap: 10px; padding: 10px; }
@@ -335,9 +320,122 @@ td.name { min-width: 110px; }
 .notes-card { margin: 14px 0; padding: 14px 16px; background: #f8fafc; border: 1px solid var(--border); border-right: 4px solid var(--primary); border-radius: 10px; animation: dlgRow .4s ease both; }
 .notes-title { font-weight: 800; font-size: 10.5pt; margin-bottom: 8px; }
 .notes-card ul { margin: 4px 0 0; padding: 0 18px 0 0; }
-.notes-card li { font-size: 10pt; line-height: 1.9; color: #334155; }
+.notes-card li { font-size: 9pt; line-height: 1.9; color: #334155; }
 .notes-general { margin-bottom: 10px !important; padding-bottom: 8px !important; border-bottom: 1px dashed var(--border); }
 .notes-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
-.note-block b { font-size: 12.5pt; color: var(--text-main); }
+.note-block b { font-size: 9.5pt; color: var(--text-main); }
 body.print-fit .notes-card { background: #fff; padding: 8px 10px; margin: 8px 0; }
 body.print-fit .notes-card li { font-size: 8pt; line-height: 1.6; }
+
+/* ═══════════ کارت جزئیات واحد (نگه داشتن انگشت روی ردیف) ═══════════ */
+#tbody tr[data-pid], #ownerSection tbody tr[data-pid] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: pointer; }
+tr[data-pid] { transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s, background .2s; }
+tr.holding { transform: scale(1.015); background: #eef2ff !important; box-shadow: 0 6px 22px rgba(79,70,229,.28); position: relative; z-index: 2; }
+.unit-overlay { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(15,23,42,.45); -webkit-backdrop-filter: blur(0px); backdrop-filter: blur(0px); opacity: 0; pointer-events: none; transition: opacity .3s, backdrop-filter .35s, -webkit-backdrop-filter .35s; }
+.unit-overlay.active { opacity: 1; pointer-events: auto; -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+.unit-card { width: 100%; max-width: 430px; max-height: 88vh; overflow-y: auto; background: #fff; border-radius: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.45); transform: translateY(var(--dy, 0px)) scale(.45); opacity: 0; transition: transform .42s cubic-bezier(.175,.885,.32,1.15), opacity .25s; -webkit-overflow-scrolling: touch; }
+.unit-overlay.active .unit-card { transform: translateY(0) scale(1); opacity: 1; }
+.uc-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 14px 14px 12px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; }
+.uc-head .uc-title { flex: 1; min-width: 0; }
+.uc-head b { display: block; font-size: 13pt; }
+.uc-head small { display: block; opacity: .85; font-size: 8.5pt; margin-top: 2px; }
+.uc-btn { border: 0; background: rgba(255,255,255,.2); color: #fff; width: 34px; height: 34px; border-radius: 50%; font-size: 14pt; cursor: pointer; flex-shrink: 0; }
+.uc-btn:active { background: rgba(255,255,255,.4); }
+.uc-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 14px 14px 6px; }
+.uc-tile { border-radius: 14px; padding: 10px 6px; text-align: center; background: #f3f4f6; animation: dlgRow .4s ease both; }
+.uc-tile small { display: block; font-size: 8pt; color: var(--text-muted); margin-bottom: 4px; }
+.uc-tile b { font-size: 10.5pt; }
+.uc-tile.bad { background: #fee2e2; } .uc-tile.bad b { color: var(--danger); }
+.uc-tile.good { background: #d1fae5; } .uc-tile.good b { color: #047857; }
+.uc-list { padding: 8px 14px 4px; }
+.uc-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--border); opacity: 0; transform: translateX(12px); animation: dlgRow .35s ease forwards; }
+.uc-row:last-child { border-bottom: 0; }
+.uc-label { font-weight: 700; font-size: 10pt; }
+.uc-sub { display: block; font-size: 8pt; color: var(--text-muted); font-weight: normal; margin-top: 2px; line-height: 1.7; }
+.uc-val { text-align: left; font-weight: 800; font-size: 10.5pt; white-space: nowrap; }
+.uc-val.red { color: var(--danger); } .uc-val.green { color: #047857; } .uc-val.muted { color: #9ca3af; font-weight: 600; }
+.uc-notes { margin: 6px 14px 4px; padding: 10px 12px; background: #f8fafc; border-radius: 12px; border-right: 4px solid var(--primary); }
+.uc-notes b { font-size: 9.5pt; } .uc-notes ul { margin: 4px 0 0; padding: 0 16px 0 0; } .uc-notes li { font-size: 8.5pt; line-height: 1.9; color: #334155; }
+.uc-foot { display: flex; gap: 8px; padding: 12px 14px 16px; }
+.uc-foot .btn { flex: 1; }
+body.print-fit .unit-overlay { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .unit-card, tr[data-pid] { transition: none; } }
+
+/* ═══════════ کارت واحد: تب‌ها، سهم مالک/مستاجر، پرداخت تا آخر سال ═══════════ */
+.uc-tabs { display: flex; gap: 6px; padding: 12px 14px 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.uc-tabs button { flex: 1 0 auto; border: 1px solid var(--border); background: #f9fafb; color: var(--text-muted); font: inherit; font-size: 9pt; font-weight: 700; padding: 8px 12px; border-radius: 20px; cursor: pointer; white-space: nowrap; transition: all .25s; }
+.uc-tabs button.on { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.35); }
+.tn-tag, .ll-tag { font-size: 7.5pt; padding: 1px 7px; margin-right: 5px; vertical-align: middle; }
+.tn-tag { display: inline-block; border-radius: 20px; background: #e0e7ff; color: #4338ca; font-weight: 700; }
+.uc-total { display: flex; justify-content: space-between; align-items: center; margin: 4px 14px 0; padding: 12px 14px; border-radius: 14px; background: #1e1b4b; color: #fff; font-weight: 800; }
+.uc-total.ok { background: #065f46; }
+.uc-total b { font-size: 12pt; }
+.uc-foot { flex-wrap: wrap; }
+.uc-foot .btn { flex: 1 1 44%; }
+.uc-year { padding: 12px 14px 4px; }
+.uc-year .pn-grid2 { margin-bottom: 10px; }
+.uc-year label { font-size: 8.5pt; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px; }
+.uc-year .form-control { width: 100%; padding: 9px; font-family: inherit; font-size: 9.5pt; }
+.uc-hint { font-size: 8pt; color: var(--text-muted); line-height: 1.9; margin: 8px 14px 0; }
+/* پیش‌نمایش عکس */
+.img-preview { position: fixed; inset: 0; z-index: 1150; background: rgba(15,23,42,.75); backdrop-filter: blur(6px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 14px; opacity: 0; transition: opacity .3s; }
+.img-preview.active { opacity: 1; }
+.img-preview img { max-width: 100%; max-height: 74vh; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.5); background: #fff; -webkit-touch-callout: default; user-select: auto; }
+.img-preview .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.img-preview small { color: #e5e7eb; font-size: 8.5pt; text-align: center; }
+/* صورت‌حساب (برای عکس و چاپ) */
+#unitStatement { position: fixed; left: -10000px; top: 0; width: 560px; background: #fff; color: #111827; padding: 26px 24px; direction: rtl; font-family: inherit; line-height: 1.8; }
+#unitStatement .st-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #4f46e5; padding-bottom: 10px; margin-bottom: 14px; }
+#unitStatement .st-head h2 { margin: 0; font-size: 17pt; color: #4f46e5; }
+#unitStatement .st-head small { color: #6b7280; font-size: 9pt; }
+#unitStatement .st-unit { display: flex; justify-content: space-between; align-items: center; background: #eef2ff; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+#unitStatement .st-unit b { font-size: 13pt; }
+#unitStatement .st-scope { display: inline-block; background: #4f46e5; color: #fff; border-radius: 20px; padding: 2px 14px; font-size: 9.5pt; font-weight: 700; }
+#unitStatement table { width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 10px; }
+#unitStatement th { background: #f3f4f6; padding: 7px 8px; border: 1px solid #d1d5db; text-align: center; font-size: 9pt; }
+#unitStatement td { padding: 7px 8px; border: 1px solid #e5e7eb; text-align: center; }
+#unitStatement td:first-child { text-align: right; font-weight: 700; }
+#unitStatement td small { display: block; color: #6b7280; font-weight: 400; font-size: 8pt; }
+#unitStatement .red { color: #dc2626; font-weight: 800; } #unitStatement .green { color: #047857; font-weight: 700; }
+#unitStatement tfoot td { background: #1e1b4b; color: #fff; font-weight: 800; border-color: #1e1b4b; }
+#unitStatement .st-total { background: #1e1b4b; color: #fff; border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; font-weight: 800; font-size: 12pt; margin: 8px 0; }
+#unitStatement .st-notes { font-size: 8.5pt; color: #374151; background: #f8fafc; border-right: 4px solid #4f46e5; padding: 8px 12px; border-radius: 8px; margin-top: 8px; }
+#unitStatement .st-notes ul { margin: 2px 0 0; padding: 0 16px 0 0; }
+#unitStatement .st-foot { margin-top: 14px; padding-top: 8px; border-top: 1px dashed #9ca3af; font-size: 8pt; color: #6b7280; display: flex; justify-content: space-between; }
+body.print-unit > *:not(#unitStatement) { display: none !important; }
+body.print-unit { background: #fff !important; padding: 0 !important; }
+body.print-unit #unitStatement { position: static; width: auto; max-width: 720px; margin: 0 auto; }
+
+/* ═══════════ رنگ‌بندی جدا: مستاجر (آبی/بنفش) و مالک (نارنجی) ═══════════ */
+.ll-amt { display: block; margin-top: 4px; font-weight: 800; font-size: 10pt; color: #b45309; }
+.ll-amt.ok { color: #047857; font-size: 8.5pt; }
+.uc-sec { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 4px; padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 9.5pt; color: #fff; }
+.uc-sec.t { background: linear-gradient(135deg, #4f46e5, #6366f1); }
+.uc-sec.o { background: linear-gradient(135deg, #d97706, #f59e0b); }
+.uc-row.t { background: #f5f7ff; border-right: 3px solid #6366f1; padding-right: 9px; border-radius: 8px; margin-bottom: 2px; border-bottom: 0; }
+.uc-row.o { background: #fffbeb; border-right: 3px solid #f59e0b; padding-right: 9px; border-radius: 8px; margin-bottom: 2px; border-bottom: 0; }
+.uc-tile.tn { border-top: 3px solid #6366f1; } .uc-tile.tn small { color: #4338ca; }
+.uc-tile.ow { border-top: 3px solid #f59e0b; } .uc-tile.ow small { color: #b45309; }
+.uc-tabs button.on[data-k="owner"] { background: #d97706; border-color: #d97706; box-shadow: 0 4px 12px rgba(217,119,6,.35); }
+.uc-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 14px 0; padding: 12px; border-radius: 14px; background: #f8fafc; border: 1px dashed #a5b4fc; animation: dlgRow .3s ease both; }
+.uc-menu b { grid-column: 1 / -1; font-size: 9.5pt; }
+.uc-menu button { border: 1px solid var(--border); background: #fff; border-radius: 10px; padding: 10px 6px; font: inherit; font-size: 9pt; font-weight: 700; cursor: pointer; transition: all .2s; }
+.uc-menu button:active { transform: scale(.96); background: #eef2ff; }
+.pn-hl { background: #fef9c3; border-radius: 10px; box-shadow: 0 0 0 3px #fde047; animation: dlgRow .4s ease both; }
+/* صورت‌حساب: رنگ جدا */
+#unitStatement .st-scope.o { background: #d97706; }
+#unitStatement tr.sec td { color: #fff; text-align: right; font-weight: 800; font-size: 10pt; }
+#unitStatement tr.sec.t td { background: #4f46e5; border-color: #4f46e5; }
+#unitStatement tr.sec.o td { background: #d97706; border-color: #d97706; }
+#unitStatement tr.t td { background: #f5f7ff; }
+#unitStatement tr.o td { background: #fffbeb; }
+#unitStatement tr.sub td { font-weight: 800; }
+#unitStatement tr.sub.t td { background: #e0e7ff; color: #3730a3; }
+#unitStatement tr.sub.o td { background: #fde68a; color: #92400e; }
+
+/* صورت‌حساب ریسپانسیو: جدول با عرض ثابت، بدون بیرون‌زدگی */
+#unitStatement { box-sizing: border-box; width: 560px; max-width: 100%; overflow: hidden; }
+#unitStatement table { table-layout: fixed; width: 100%; }
+#unitStatement td, #unitStatement th { overflow-wrap: anywhere; word-break: break-word; }
+#unitStatement td small { white-space: normal; line-height: 1.6; }
+#unitStatement td:not(:first-child) { white-space: nowrap; font-size: 9.5pt; }
