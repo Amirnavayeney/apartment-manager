@@ -439,3 +439,27 @@ body.print-unit #unitStatement { position: static; width: auto; max-width: 720px
 #unitStatement td, #unitStatement th { overflow-wrap: anywhere; word-break: break-word; }
 #unitStatement td small { white-space: normal; line-height: 1.6; }
 #unitStatement td:not(:first-child) { white-space: nowrap; font-size: 9.5pt; }
+
+/* ═══════════ ستون «جمع کل» و دفتر اعتبار ═══════════ */
+th small { display: block; font-size: 7.5pt; font-weight: 500; color: var(--text-muted); }
+td.all-cell { background: #faf5ff; }
+td.all-cell small { display: block; font-size: 7.5pt; color: var(--text-muted); margin-top: 3px; white-space: nowrap; }
+.all-big { font-weight: 800; color: #1e1b4b; font-size: 11pt; }
+.all-same { font-weight: 700; color: #6b7280; }
+.notes-card li.n-plus { color: #047857; } .notes-card li.n-minus { color: #b91c1c; } .notes-card li.n-ref { color: #b45309; } .notes-card li.n-bal { font-weight: 800; color: #111827; }
+.uc-notes li.n-plus { color: #047857; } .uc-notes li.n-minus { color: #b91c1c; } .uc-notes li.n-ref { color: #b45309; } .uc-notes li.n-bal { font-weight: 800; }
+.uc-row.cr-p { background: #f0fdf4; border-right: 3px solid #10b981; padding-right: 9px; border-radius: 8px; margin-bottom: 2px; border-bottom: 0; }
+.uc-row.cr-m { background: #fef2f2; border-right: 3px solid #ef4444; padding-right: 9px; border-radius: 8px; margin-bottom: 2px; border-bottom: 0; }
+.uc-row.cr-r { background: #fffbeb; border-right: 3px solid #f59e0b; padding-right: 9px; border-radius: 8px; margin-bottom: 2px; border-bottom: 0; }
+.uc-val small { display: block; font-size: 7.5pt; color: var(--text-muted); font-weight: 500; }
+.uc-tabs button.on[data-k="credit"] { background: #059669; border-color: #059669; box-shadow: 0 4px 12px rgba(5,150,105,.35); }
+.pn-ledger td.bal { color: var(--text-muted); font-size: 8.5pt; white-space: nowrap; }
+#unitStatement .st-scope.c { background: #059669; }
+#unitStatement tr.cr-p td { background: #f0fdf4; } #unitStatement tr.cr-m td { background: #fef2f2; } #unitStatement tr.cr-r td { background: #fffbeb; }
+#unitStatement .st-notes li.n-plus { color: #047857; } #unitStatement .st-notes li.n-minus { color: #b91c1c; } #unitStatement .st-notes li.n-ref { color: #b45309; } #unitStatement .st-notes li.n-bal { font-weight: 800; }
+#unitStatement .st-total.g { background: #065f46; }
+/* چاپ زیباتر نکات */
+body.print-fit .notes-grid { grid-template-columns: repeat(2, 1fr); gap: 6px 14px; }
+body.print-fit .note-block { break-inside: avoid; border: 1px solid #e5e7eb; border-radius: 6px; padding: 5px 8px; background: #fff; }
+body.print-fit .notes-title { font-size: 9.5pt; margin-bottom: 4px; }
+body.print-fit td.all-cell { background: #faf5ff !important; }
