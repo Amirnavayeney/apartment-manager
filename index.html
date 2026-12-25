@@ -18,6 +18,10 @@
         <h2>🏢 هزینه‌های آپارتمان</h2>
       </div>
       <button id="adminToggleBtn" class="btn btn-secondary" style="padding: 5px 10px; font-size: 8pt;" onclick="toggleAdminMode()">🔒 ورود مدیر</button>
+      <div id="bellWrap" class="bell-wrap" hidden>
+        <button id="bellBtn" class="bell-btn" onclick="toggleBell()" aria-label="اعلان‌های مدیر" aria-expanded="false">🔔<b id="bellCount" hidden></b></button>
+        <div id="bellPanel" class="bell-panel" hidden></div>
+      </div>
     </header>
 
     <div class="meta-info" style="justify-content: center; margin-bottom: 15px;">

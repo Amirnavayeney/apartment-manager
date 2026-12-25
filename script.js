@@ -139,6 +139,8 @@ function setAdminUI(on) {
   document.body.classList.toggle('is-admin', on);
   document.getElementById('adminToolbar').style.display = on ? 'flex' : 'none';
   document.getElementById('menuBtn').hidden = !on;
+  document.getElementById('bellWrap').hidden = !on;
+  document.getElementById('bellPanel').hidden = true;
   btn.hidden = on; // خروج مدیر داخل منو است
   if (!on) {
     closeDrawer();
@@ -222,7 +224,7 @@ const gateMsg = t => { document.getElementById('gateMsg').textContent = t; };
 
 function initApp() {
   onAuthStateChanged(window.auth, (user) => {
-    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); cardShown = false;
+    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); clearInterval(newsTimer); newsTimer = null; knownPending = null; cardShown = false;
     document.body.classList.remove('booting', 'resident');
     if (unitPid) closeUnitCard(); document.getElementById('newsPop').hidden = true;
     const email = user?.email || '';
@@ -237,9 +239,9 @@ function startAdmin() {
   watch(DATA_PATH, data => {
     appData = normalize(data || JSON.parse(JSON.stringify(window.initialData)));
     if (data) publishViews();
-    render();
+    render(); updateBell();
   });
-  watch('apartment/access', v => { accessMap = v || {}; if (panelTab === 'access') renderPanel(); });
+  watch('apartment/access', v => { accessMap = v || {}; if (panelTab === 'access') renderPanel(); updateBell(); });
 }
 
 // برای هر شماره فقط اطلاعات واحد خودش جداگانه نوشته می‌شود
@@ -353,28 +355,46 @@ async function createUnitAccount(email, code) {
 const DEFAULT_GATE_TEXT = '⚠️ {تعداد} واحد ثبت شده است.\nشما فقط یک بار می‌توانید برای واحد خودتان ثبت‌نام کنید. بعد از ثبت‌نام، روی همین گوشی دیگر لازم نیست رمز وارد کنید و هر بار می‌توانید بدهی‌های خودتان را ببینید.\nرمزی را که می‌گیرید نگه دارید؛ برای گوشی دیگر لازم می‌شود.';
 const NEWS_TYPES = { warning: ['⚠️', 'اخطار'], memorial: ['🕯️', 'ترحیم و یادبود'], event: ['🎉', 'مراسم'], info: ['📢', 'اطلاعیه'] };
 let newsQueue = [], editingNews = null;
-const seenNews = new Set();
+const seenNews = new Map();
+const NEWS_ANIMS = { zoom: 'بزرگ‌شدن', slide: 'بالا آمدن', shake: 'لرزش', flash: 'چشمک‌زن' };
 const newsList = () => Object.values(appData.settings.popups || {});
 function paintNews() {
   const n = newsQueue[0], box = document.getElementById('newsPop');
   box.hidden = !n;
   if (!n) return;
   box.dataset.type = n.type;
+  box.dataset.anim = n.anim || '';
   document.getElementById('newsIcon').textContent = (NEWS_TYPES[n.type] || NEWS_TYPES.info)[0];
   document.getElementById('newsTitle').textContent = n.title;
   document.getElementById('newsText').textContent = n.text;
 }
-// هر اعلان فعال در هر بار باز کردن لینک یک بار نشان داده می‌شود
-function queueNews() {
-  newsList().filter(n => n.active && !seenNews.has(n.id)).forEach(n => { seenNews.add(n.id); newsQueue.push(n); });
-  paintNews();
+// زمان‌بندی: تأخیر بعد از ورود (ثانیه) و تکرار (دقیقه؛ صفر یعنی هر بار ورود یک بار)
+let viewStart = 0, newsTimer = null;
+const lastShown = (key, value) => { try { if (value) localStorage.setItem('news:' + key, value); return Number(localStorage.getItem('news:' + key)) || 0; } catch (e) { return 0; } };
+function tickNews() {
+  const now = Date.now();
+  let added = false;
+  newsList().filter(n => n.active && now - viewStart >= (n.delay || 0) * 1000 && !newsQueue.some(q => q.id === n.id)).forEach(n => {
+    const key = n.id + ':' + (n.ver || 0), every = (n.every || 0) * 60000;
+    const last = seenNews.get(key) || (every ? lastShown(key) : 0);
+    if (last && (!every || now - last < every)) return;
+    seenNews.set(key, now); lastShown(key, now); newsQueue.push(n); added = true;
+  });
+  if (added && newsQueue.length && document.getElementById('newsPop').hidden) paintNews();
 }
-window.nextNews = () => { newsQueue.shift(); paintNews(); };
+function queueNews() {
+  if (!newsTimer) { viewStart = Date.now(); newsTimer = setInterval(tickNews, 1000); }
+  tickNews();
+}
+window.nextNews = () => {
+  newsQueue.shift(); document.getElementById('newsPop').hidden = true;
+  setTimeout(paintNews, 250);
+};
 
 function popupsTab() {
   const e = newsList().find(n => n.id === editingNews) || { type: 'info', title: '', text: '' };
-  const rows = newsList().map(n => `<div class="ac-row"><b>${(NEWS_TYPES[n.type] || NEWS_TYPES.info)[0]} ${esc(n.title)}</b><small>${n.active ? 'در حال نمایش' : 'خاموش'}</small>
-    <span><button class="btn btn-secondary" onclick="newsAct('${n.id}','toggle')">${n.active ? 'خاموش کن' : 'نمایش بده'}</button> <button class="btn btn-secondary" onclick="newsAct('${n.id}','edit')">ویرایش</button> <button class="btn btn-secondary" onclick="newsAct('${n.id}','preview')">پیش‌نمایش</button> <button class="pn-del" onclick="newsAct('${n.id}','delete')">حذف</button></span></div>`).join('');
+  const rows = newsList().map(n => `<div class="ac-row"><b>${(NEWS_TYPES[n.type] || NEWS_TYPES.info)[0]} ${esc(n.title)}</b><small>${n.active ? 'روشن' : 'خاموش'} · ${n.delay ? 'بعد از ' + n.delay.toLocaleString('fa-IR') + ' ثانیه' : 'فوری'} · ${n.every ? 'هر ' + n.every.toLocaleString('fa-IR') + ' دقیقه' : 'هر بار ورود'}</small>
+    <span><button class="btn btn-secondary" onclick="newsAct('${n.id}','toggle')">${n.active ? 'خاموش کن' : 'نمایش بده'}</button> <button class="btn btn-primary" onclick="newsAct('${n.id}','edit')">✏️ ویرایش</button> <button class="btn btn-secondary" onclick="newsAct('${n.id}','preview')">پیش‌نمایش</button> <button class="pn-del" onclick="newsAct('${n.id}','delete')">حذف</button></span></div>`).join('');
   return `<div class="pn-section">
     <div class="pn-box"><h4>✏️ متن اخطار پنجره‌ی ثبت‌نام</h4>
       <textarea id="nwGate" class="form-control" rows="6">${esc(appData.settings.gateText || DEFAULT_GATE_TEXT)}</textarea>
@@ -384,6 +404,14 @@ function popupsTab() {
       <select id="nwType" class="form-control">${Object.entries(NEWS_TYPES).map(([k, v]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}</select>
       <input id="nwTitle" class="form-control" maxlength="80" placeholder="عنوان" value="${esc(e.title)}">
       <textarea id="nwText" class="form-control" rows="4" maxlength="1000" placeholder="متن">${esc(e.text)}</textarea>
+      <label>چند ثانیه بعد از ورود نمایش داده شود؟ (۰ = فوری)</label>
+      <input id="nwDelay" type="number" min="0" class="form-control" value="${e.delay || 0}">
+      <label>تکرار</label>
+      <div class="nw-every"><input id="nwEvery" type="number" min="0" class="form-control" value="${e.every ? (e.every % 1440 === 0 ? e.every / 1440 : e.every % 60 === 0 ? e.every / 60 : e.every) : 0}">
+      <select id="nwUnit" class="form-control">${[[1, 'دقیقه'], [60, 'ساعت'], [1440, 'روز']].map(([v, l]) => `<option value="${v}" ${v === (e.every && e.every % 1440 === 0 ? 1440 : e.every && e.every % 60 === 0 ? 60 : 1) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="pn-hint">عدد ۰ یعنی هر بار که لینک را باز کند، یک بار. مثلاً «۱ ساعت» یعنی حداکثر هر یک ساعت یک بار.</div>
+      <label>انیمیشن</label>
+      <select id="nwAnim" class="form-control">${Object.entries(NEWS_ANIMS).map(([k, l]) => `<option value="${k}" ${(e.anim || 'zoom') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn btn-success" onclick="saveNews()">${editingNews ? 'ذخیره‌ی تغییرات' : 'ساختن و نمایش به ساکنین'}</button></div>
     <div class="pn-box"><h4>پاپ‌آپ‌های ساخته‌شده</h4>${rows || '<div class="pn-empty">هنوز پاپ‌آپی ساخته نشده است.</div>'}</div></div>`;
 }
@@ -397,21 +425,40 @@ window.saveNews = () => {
   if (!isAdmin) return;
   const [type, title, text] = ['nwType', 'nwTitle', 'nwText'].map(i => document.getElementById(i).value.trim());
   if (!title || !text) return notify('warning', 'ناقص است', 'عنوان و متن را وارد کنید.');
+  const num = i => Math.max(0, Math.round(Number(document.getElementById(i).value) || 0));
+  const data = { type, title, text, delay: num('nwDelay'), every: num('nwEvery') * Number(document.getElementById('nwUnit').value), anim: document.getElementById('nwAnim').value, ver: Date.now() };
   const list = newsList(), old = list.find(n => n.id === editingNews);
-  if (old) Object.assign(old, { type, title, text });
-  else list.push({ id: newGen(), type, title, text, active: true });
+  if (old) Object.assign(old, data);
+  else list.push({ id: newGen(), active: true, ...data });
   editingNews = null; commitNews(list);
 };
 window.newsAct = async (id, act) => {
   if (!isAdmin) return;
   const list = newsList(), n = list.find(x => x.id === id);
-  if (act === 'edit') { editingNews = id; return renderPanel(); }
+  if (act === 'edit') { editingNews = id; renderPanel(); return document.getElementById('nwTitle').scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   if (act === 'preview') { newsQueue = [n]; return paintNews(); }
   if (act === 'toggle') { n.active = !n.active; return commitNews(list); }
   if (!await showDialog({ type: 'warning', title: 'حذف پاپ‌آپ؟', message: n.title, confirmText: 'حذف', cancelText: 'انصراف' })) return;
   if (editingNews === id) editingNews = null;
   commitNews(list.filter(x => x.id !== id));
 };
+
+// ─── زنگ اعلان مدیر ───
+let knownPending = null;
+const pendingList = () => appData.settings?.needApproval === false ? [] : (appData.people || []).filter(p => p.gen && accessMap[p.phone]?.lastSeen && accessMap[p.phone].approved !== p.gen);
+function updateBell() {
+  if (!isAdmin) return;
+  const list = pendingList(), count = document.getElementById('bellCount'), btn = document.getElementById('bellBtn');
+  count.hidden = !list.length; count.textContent = list.length.toLocaleString('fa-IR');
+  btn.classList.toggle('alert', list.length > 0);
+  if (knownPending && list.some(p => !knownPending.has(p.id))) toast('درخواست تازه', 'یک ساکن منتظر تأیید شماست');
+  knownPending = new Set(list.map(p => p.id));
+  document.getElementById('bellPanel').innerHTML = `<h4>منتظر تأیید</h4>${list.map(p => `<div class="bell-row"><div><b>${esc(p.name)}</b><small>${esc(accessMap[p.phone].name || '')} · <span dir="ltr">${esc(p.phone)}</span></small></div><button class="btn btn-success" onclick="acApprove('${p.id}')">تأیید</button></div>`).join('') || '<p>درخواستی وجود ندارد.</p>'}<button class="btn btn-secondary" onclick="bellManage()">مدیریت دسترسی‌ها</button>`;
+}
+const setBell = open => { document.getElementById('bellPanel').hidden = !open; document.getElementById('bellBtn').setAttribute('aria-expanded', open); };
+window.toggleBell = () => { updateBell(); setBell(document.getElementById('bellPanel').hidden); };
+window.bellManage = () => { setBell(false); panelTab = 'access'; openAdminPanel(); };
+document.addEventListener('click', e => { if (!e.composedPath().some(x => x.id === 'bellWrap')) setBell(false); });
 
 // ─── تب دسترسی ساکنین ───
 function accessTab() {

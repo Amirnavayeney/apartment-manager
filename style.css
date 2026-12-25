@@ -629,3 +629,25 @@ table.nt td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 body.booting .app-container, body.resident .app-container { display: none !important; }
 body.resident:not(.print-unit) { background: #1e1b4b; min-height: 100vh; }
 body.resident [onclick="closeUnitCard()"] { display: none !important; }
+
+/* زنگ مدیر */
+.bell-wrap { position: relative; margin-inline-start: auto; flex-shrink: 0; }
+.bell-btn { position: relative; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--border); background: #fff; font-size: 16pt; cursor: pointer; }
+.bell-btn.alert { background: #fee2e2; border-color: #dc2626; animation: bell-ring 1.6s ease-in-out infinite; }
+.bell-btn b { position: absolute; top: -7px; left: -7px; min-width: 20px; height: 20px; border-radius: 10px; background: #dc2626; color: #fff; font-size: 9pt; line-height: 20px; }
+.bell-panel { position: absolute; top: 52px; left: 0; z-index: 850; width: min(320px, 86vw); max-height: 60vh; overflow-y: auto; background: #fff; color: #1e293b; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 40px rgba(15,23,42,.22); padding: 12px; text-align: right; }
+.bell-panel > .btn { width: 100%; margin-top: 10px; }
+.bell-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.bell-row small { display: block; color: var(--text-muted); font-size: 8.5pt; }
+.nw-every { display: flex; gap: 8px; margin-bottom: 6px; }
+#nwDelay, #nwAnim { margin-bottom: 8px; }
+@keyframes bell-ring { 0%, 40%, 100% { transform: rotate(0); } 8%, 24% { transform: rotate(14deg); } 16%, 32% { transform: rotate(-14deg); } }
+/* انیمیشن انتخابی پاپ‌آپ */
+.news-pop[data-anim="zoom"][data-type] .news-card { animation: news-in .5s cubic-bezier(.2,1.4,.4,1) both; }
+.news-pop[data-anim="slide"][data-type] .news-card { animation: news-slide .55s ease-out both; }
+.news-pop[data-anim="shake"][data-type] .news-card { animation: news-in .4s both, news-shake .6s .4s 2; }
+.news-pop[data-anim="flash"][data-type] .news-card { animation: news-in .4s both, news-flash 1.2s .4s infinite; }
+@keyframes news-slide { from { opacity: 0; transform: translateY(60vh); } }
+@keyframes news-flash { 50% { box-shadow: 0 0 0 8px rgba(251,191,36,.85); } }
+@media (prefers-reduced-motion: reduce) { .bell-btn.alert, .news-pop[data-anim][data-type] .news-card { animation: none !important; } }
+@media print { .bell-wrap { display: none !important; } }
