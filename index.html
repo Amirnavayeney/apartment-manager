@@ -13,7 +13,10 @@
   <div class="app-container">
     
     <header class="app-header" style="display: flex; justify-content: space-between; align-items: center;">
-      <h2>🏢 هزینه‌های آپارتمان</h2>
+      <div class="head-start">
+        <button id="menuBtn" class="menu-btn" onclick="openDrawer()" aria-label="منوی مدیر" aria-controls="adminDrawer" aria-expanded="false" hidden><span></span><span></span><span></span></button>
+        <h2>🏢 هزینه‌های آپارتمان</h2>
+      </div>
       <button id="adminToggleBtn" class="btn btn-secondary" style="padding: 5px 10px; font-size: 8pt;" onclick="toggleAdminMode()">🔒 ورود مدیر</button>
     </header>
 
@@ -51,20 +54,41 @@
         <b id="sumPaidTotal">۰</b>
       </div>
       <div class="sum-item danger">
-        <span>❌ جمع مانده:</span>
+        <span id="lblRemain">❌ جمع مانده:</span>
         <b id="grandTotal2">—</b>
+      </div>
+      <div class="sum-item warn" id="sumOwnerWrap" style="display:none">
+        <span>🏠 سهم مالکین:</span>
+        <b id="sumOwner">—</b>
+      </div>
+      <div class="sum-item total" id="sumAllWrap" style="display:none">
+        <span>Σ جمع کل:</span>
+        <b id="sumAll">—</b>
       </div>
     </div>
 
     <div class="toolbar" id="adminToolbar" style="display: none;">
-      <button class="btn btn-warning" onclick="openAdminPanel()">⚙️ پنل مدیریت</button>
+      <button class="btn btn-primary" onclick="openAdminPanel()">⚙️ پنل مدیریت</button>
       <button id="ownerToggleBtn" class="btn btn-secondary" onclick="toggleOwnerTable()">🏠 جدول مالکین</button>
-      <button class="btn btn-primary" onclick="window.print()">چاپ</button>
-      <button class="btn btn-info" onclick="backupData()">خروجی (Backup)</button>
-      <button class="btn btn-success" onclick="openResetPaidTotalModal()">صفر کردن جمع پرداخت‌شده</button>
+      <button class="btn btn-secondary" onclick="window.print()">🖨 چاپ</button>
+      <button class="btn btn-secondary" onclick="backupData()">💾 خروجی (Backup)</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('barRestore').click()">📂 بازیابی</button>
+      <button class="btn btn-ghost-warn" onclick="openResetPaidTotalModal()">صفر کردن جمع پرداخت‌شده</button>
+      <input type="file" id="barRestore" accept=".json" hidden onchange="restoreData(event)">
     </div>
 
   </div>
+
+  <div id="drawerShade" class="drawer-shade" onclick="closeDrawer()"></div>
+  <aside id="adminDrawer" class="drawer" role="dialog" aria-modal="true" aria-label="منوی مدیر" inert>
+    <div class="dw-head">
+      <div><b>منوی مدیر</b><small>تنظیمات ساختمان</small></div>
+      <button id="drawerClose" onclick="closeDrawer()" aria-label="بستن منو">&times;</button>
+    </div>
+    <div class="dw-body" id="drawerBody"></div>
+    <div class="dw-foot"><button data-act="logout">خروج از حالت مدیر</button></div>
+    <input type="file" id="dwRestore" accept=".json" hidden>
+  </aside>
 
   <!-- ═══════════ پاپ‌آپ‌ها ═══════════ -->
 
