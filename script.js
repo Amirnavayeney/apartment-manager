@@ -211,7 +211,8 @@ function normalize(d) {
 }
 
 const UNIT_DOMAIN = '@units.mehr7.app';
-let subs = [], accessMap = {};
+let subs = [], accessMap = {}, cardShown = false;
+window.openMyCard = () => { const p = appData.people?.[0]; if (p && !isAdmin) openUnitCard(p.id, window.innerHeight); };
 const watch = (path, ok, fail) => { const off = onValue(ref(window.db, path), s => ok(s.val()), fail || (e => console.error(path, e))); subs.push(off); return off; };
 const faDigits = v => String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const normPhone = v => faDigits(v).replace(/\D/g, '').replace(/^(0098|98)(?=9)/, '0').replace(/^9/, '09');
@@ -221,7 +222,8 @@ const gateMsg = t => { document.getElementById('gateMsg').textContent = t; };
 
 function initApp() {
   onAuthStateChanged(window.auth, (user) => {
-    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); document.getElementById('newsPop').hidden = true;
+    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); cardShown = false; document.getElementById('myCardBtn').hidden = true;
+    if (unitPid) closeUnitCard(); document.getElementById('newsPop').hidden = true;
     const email = user?.email || '';
     if (email === ADMIN_EMAIL) { gate(false); setAdminUI(true); startAdmin(); return; }
     setAdminUI(false);
@@ -267,6 +269,9 @@ function startResident(email) {
       const badge = document.getElementById('modeBadge');
       badge.innerText = 'حساب واحد شما';
       render();
+      document.getElementById('myCardBtn').hidden = false;
+      if (!cardShown) { cardShown = true; openMyCard(); }
+      else if (unitPid) renderUnitCard(true);
       queueNews();
     }, () => { viewOff = null; wait(); });
     else if (!allowed) { if (viewOff) { viewOff(); viewOff = null; } wait(); }
@@ -318,6 +323,11 @@ window.gateSubmit = async function() {
         }
       }
     } catch (e) {
+      if (e.code === 'auth/email-already-in-use') {
+        gateMode('login');
+        newsQueue = [{ type: 'warning', title: 'این شماره از قبل ثبت شده است', text: 'با رمزتان «ورود» را بزنید.\nاگر رمز را ندارید، از مدیر ساختمان رمز جدید بگیرید.' }];
+        paintNews();
+      }
       gateMsg(e.code === 'auth/email-already-in-use' ? 'این شماره از قبل ثبت شده است. با رمزتان «ورود» را بزنید یا از مدیر رمز جدید بگیرید.'
         : reg ? 'ثبت‌نام انجام نشد. اینترنت را بررسی کنید.' : 'شماره یا رمز درست نیست.');
     }
@@ -1617,9 +1627,9 @@ function unitCardHtml(p) {
   if (unitScope === 'credit' && !(st.showCredit || isAdmin)) unitScope = 'all';
   const bal = creditBalance(p.id);
   const head = `<div class="uc-head">
-      <button class="uc-btn" onclick="unitStep(-1)" title="واحد قبلی">›</button>
+      ${isAdmin ? `<button class="uc-btn" onclick="unitStep(-1)" title="واحد قبلی">›</button>` : ''}
       <div class="uc-title"><b>${esc(p.name)}</b><small>${tenant ? 'مستاجر' + (p.landlord ? ' — مالک: ' + esc(p.landlord) : '') : 'مالک / ساکن'}</small></div>
-      <button class="uc-btn" onclick="unitStep(1)" title="واحد بعدی">‹</button>
+      ${isAdmin ? `<button class="uc-btn" onclick="unitStep(1)" title="واحد بعدی">‹</button>` : ''}
       ${isAdmin ? `<button class="uc-btn" onclick="unitMenuToggle()" title="مدیریت این واحد">⚙️</button>` : ''}
       <button class="uc-btn" onclick="closeUnitCard()" title="بستن">✕</button></div>
     ${isAdmin && unitMenuOpen ? `<div class="uc-menu"><b>⚙️ مدیریت «${esc(p.name)}»</b>
