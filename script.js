@@ -1,5 +1,5 @@
-import { ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
-import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { ref, set, update, remove, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 if (window.Telegram && window.Telegram.WebApp) {
   window.Telegram.WebApp.ready();
@@ -119,7 +119,6 @@ function autoNote(pid, col) {
   return `بابت ${col.label}${d ? ' (' + d + ')' : ''}`;
 }
 let lastPaidTotal = 0;
-let needsSeed = false;
 function partialSum(pid, cid) {
   const list = appData.partialPayments?.[pid]?.[cid];
   return list ? Object.values(list).reduce((s, p) => s + p.amount, 0) : 0;
@@ -151,7 +150,6 @@ function setAdminUI(on) {
   badge.style.color = on ? "#047857" : "#4b5563";
   btn.innerText = on ? "خروج از حالت مدیر" : "🔒 ورود مدیر";
   btn.className = on ? "btn btn-danger" : "btn btn-secondary";
-  if (on && needsSeed) { needsSeed = false; saveData(); }
   render();
 }
 
@@ -212,25 +210,242 @@ function normalize(d) {
   return d;
 }
 
-function initApp() {
-  // فقط ایمیل مدیر اجازه‌ی ورود دارد؛ نشست قبلی هم حفظ می‌شود
-  onAuthStateChanged(window.auth, (user) => {
-    if (user && user.email === ADMIN_EMAIL) setAdminUI(true);
-    else { if (user) signOut(window.auth); setAdminUI(false); }
-  });
+const UNIT_DOMAIN = '@units.mehr7.app';
+let subs = [], accessMap = {};
+const watch = (path, ok, fail) => { const off = onValue(ref(window.db, path), s => ok(s.val()), fail || (e => console.error(path, e))); subs.push(off); return off; };
+const faDigits = v => String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const normPhone = v => faDigits(v).replace(/\D/g, '').replace(/^(0098|98)(?=9)/, '0').replace(/^9/, '09');
+const validPhone = p => /^09\d{9}$/.test(p);
+const gate = on => { document.getElementById('unitGate').hidden = !on; };
+const gateMsg = t => { document.getElementById('gateMsg').textContent = t; };
 
-  onValue(ref(window.db, DATA_PATH), (snapshot) => {
-    const data = snapshot.val();
-    if (data) {
-      appData = normalize(data);
-    } else {
-      appData = normalize(JSON.parse(JSON.stringify(window.initialData)));
-      if (isAdmin) saveData(); else needsSeed = true;
-    }
-    render();
+function initApp() {
+  onAuthStateChanged(window.auth, (user) => {
+    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); document.getElementById('newsPop').hidden = true;
+    const email = user?.email || '';
+    if (email === ADMIN_EMAIL) { gate(false); setAdminUI(true); startAdmin(); return; }
+    setAdminUI(false);
+    if (email.endsWith(UNIT_DOMAIN)) startResident(email);
+    else { if (user) signOut(window.auth); showGate(); }
   });
 }
 
+function startAdmin() {
+  watch(DATA_PATH, data => {
+    appData = normalize(data || JSON.parse(JSON.stringify(window.initialData)));
+    if (data) publishViews();
+    render();
+  });
+  watch('apartment/access', v => { accessMap = v || {}; if (panelTab === 'access') renderPanel(); });
+}
+
+// برای هر شماره فقط اطلاعات واحد خودش جداگانه نوشته می‌شود
+function publishViews() {
+  const views = {}, login = {};
+  appData.people.filter(p => p.phone && p.gen).forEach(p => {
+    const mine = obj => Object.fromEntries(Object.entries(obj || {}).filter(([k]) => k === p.id || k.startsWith(p.id + ':')));
+    login[p.phone] = { gen: p.gen };
+    views[p.phone] = { columns: appData.columns, people: [p], amounts: mine(appData.amounts), paid: mine(appData.paid), details: mine(appData.details), partialPayments: mine(appData.partialPayments), ledger: mine(appData.ledger), rates: mine(appData.rates), settings: appData.settings, baseCharge: appData.baseCharge };
+  });
+  const fail = () => toast('دسترسی ساکنین ذخیره نشد', 'قانون‌های جدید Firebase را بررسی کنید');
+  set(ref(window.db, 'apartment/views'), views).catch(fail);
+  set(ref(window.db, 'apartment/login'), login).catch(fail);
+  set(ref(window.db, 'apartment/config'), { open: appData.settings.needApproval === false, units: appData.people.length, gateText: appData.settings.gateText || '' }).catch(fail);
+}
+
+function startResident(email) {
+  const [phone, gen] = email.slice(0, -UNIT_DOMAIN.length).split('.');
+  let approved = null, open = false, viewOff = null;
+  localStorageSet();
+  document.getElementById('adminToggleBtn').hidden = true;
+  const wait = () => { gate(true); document.getElementById('gateForm').hidden = true; gateMsg('ثبت‌نام شما انجام شد. بعد از تأیید مدیر، حساب واحدتان همین‌جا نمایش داده می‌شود.'); };
+  const sync = () => {
+    const allowed = open || approved === gen;
+    if (allowed && !viewOff) viewOff = watch('apartment/views/' + phone, data => {
+      if (!data) return;
+      appData = normalize(data); gate(false);
+      const badge = document.getElementById('modeBadge');
+      badge.innerText = 'حساب واحد شما';
+      render();
+      queueNews();
+    }, () => { viewOff = null; wait(); });
+    else if (!allowed) { if (viewOff) { viewOff(); viewOff = null; } wait(); }
+  };
+  watch('apartment/login/' + phone + '/gen', g => { if (g !== gen) { try { localStorage.removeItem('unitRegistered'); } catch (e) {} signOut(window.auth); } else update(ref(window.db, 'apartment/access/' + phone), { lastSeen: new Date().toISOString() }).catch(console.error); });
+  watch('apartment/config/open', v => { open = v === true; sync(); });
+  watch('apartment/access/' + phone + '/approved', v => { approved = v; sync(); });
+}
+
+function localStorageSet() { try { localStorage.setItem('unitRegistered', '1'); } catch (e) {} }
+function showGate() {
+  let known = false;
+  try { known = localStorage.getItem('unitRegistered') === '1'; } catch (e) {}
+  document.getElementById('adminToggleBtn').hidden = false;
+  document.getElementById('gateForm').hidden = false;
+  document.getElementById('gateTabs').hidden = known; // روی این دستگاه قبلاً ثبت‌نام شده
+  gate(true); gateMode(known ? 'login' : 'register');
+  const paint = c => { document.getElementById('gateWarn').textContent = (c?.gateText || DEFAULT_GATE_TEXT).replaceAll('{تعداد}', (c?.units || 16).toLocaleString('fa-IR')); };
+  paint();
+  onValue(ref(window.db, 'apartment/config'), s => paint(s.val()), console.error, { onlyOnce: true });
+}
+window.gateMode = function(mode) {
+  const f = document.getElementById('gateForm'); f.dataset.mode = mode;
+  const reg = mode === 'register';
+  document.getElementById('gatePass').hidden = reg;
+  ['gateName', 'gateFamily', 'gateWarn'].forEach(id => { document.getElementById(id).hidden = !reg; });
+  document.getElementById('gateSubmit').textContent = reg ? 'ثبت‌نام و دریافت رمز' : 'ورود';
+  document.querySelectorAll('#gateTabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  gateMsg('برای دیدن بدهی و شارژ واحد خودتان وارد شوید.');
+};
+window.gateSubmit = async function() {
+  const reg = document.getElementById('gateForm').dataset.mode === 'register';
+  const phone = normPhone(document.getElementById('gatePhone').value);
+  const name = ['gateName', 'gateFamily'].map(id => document.getElementById(id).value.trim());
+  if (reg && name.some(x => x.length < 2)) return gateMsg('نام و نام خانوادگی را وارد کنید.');
+  const pass = reg ? newCode() : faDigits(document.getElementById('gatePass').value).trim();
+  if (!validPhone(phone)) return gateMsg('شماره موبایل را کامل وارد کنید (مثل ۰۹۱۲۱۲۳۴۵۶۷).');
+  if (pass.length < 6) return gateMsg('رمز باید حداقل ۶ حرف یا رقم باشد.');
+  const btn = document.getElementById('gateSubmit'); btn.disabled = true;
+  onValue(ref(window.db, 'apartment/login/' + phone + '/gen'), async snap => {
+    const gen = snap.val();
+    try {
+      if (!gen) gateMsg('این شماره ثبت نشده است. به مدیر ساختمان خبر دهید.');
+      else {
+        await (reg ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(window.auth, `${phone}.${gen}${UNIT_DOMAIN}`, pass);
+        if (reg) {
+          showCode('رمز شما', pass, 'همین حالا آن را یادداشت کنید یا عکس بگیرید. دوباره نمایش داده نمی‌شود.');
+          await update(ref(window.db, 'apartment/access/' + phone), { name: name.join(' ').slice(0, 60) }).catch(console.error);
+        }
+      }
+    } catch (e) {
+      gateMsg(e.code === 'auth/email-already-in-use' ? 'این شماره از قبل ثبت شده است. با رمزتان «ورود» را بزنید یا از مدیر رمز جدید بگیرید.'
+        : reg ? 'ثبت‌نام انجام نشد. اینترنت را بررسی کنید.' : 'شماره یا رمز درست نیست.');
+    }
+    btn.disabled = false;
+  }, () => { btn.disabled = false; gateMsg('ارتباط برقرار نشد. دوباره تلاش کنید.'); }, { onlyOnce: true });
+};
+
+const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000000).padStart(8, '0');
+const showCode = (title, code, message) => notify('warning', `${title}: ${code}`, message);
+
+// حساب تازه روی یک اتصال جداگانه ساخته می‌شود تا مدیر از حساب خودش خارج نشود
+let helperAuth;
+async function createUnitAccount(email, code) {
+  const base = 'https://www.gstatic.com/firebasejs/10.8.0/';
+  const [{ initializeApp }, a] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js')]);
+  helperAuth ||= a.initializeAuth(initializeApp(window.auth.app.options, 'unit-helper'), { persistence: a.inMemoryPersistence });
+  await a.createUserWithEmailAndPassword(helperAuth, email, code);
+  await a.signOut(helperAuth);
+}
+
+// ─── اعلان‌ها و پاپ‌آپ‌ها ───
+const DEFAULT_GATE_TEXT = '⚠️ {تعداد} واحد ثبت شده است.\nشما فقط یک بار می‌توانید برای واحد خودتان ثبت‌نام کنید. بعد از ثبت‌نام، روی همین گوشی دیگر لازم نیست رمز وارد کنید و هر بار می‌توانید بدهی‌های خودتان را ببینید.\nرمزی را که می‌گیرید نگه دارید؛ برای گوشی دیگر لازم می‌شود.';
+const NEWS_TYPES = { warning: ['⚠️', 'اخطار'], memorial: ['🕯️', 'ترحیم و یادبود'], event: ['🎉', 'مراسم'], info: ['📢', 'اطلاعیه'] };
+let newsQueue = [], editingNews = null;
+const seenNews = new Set();
+const newsList = () => Object.values(appData.settings.popups || {});
+function paintNews() {
+  const n = newsQueue[0], box = document.getElementById('newsPop');
+  box.hidden = !n;
+  if (!n) return;
+  box.dataset.type = n.type;
+  document.getElementById('newsIcon').textContent = (NEWS_TYPES[n.type] || NEWS_TYPES.info)[0];
+  document.getElementById('newsTitle').textContent = n.title;
+  document.getElementById('newsText').textContent = n.text;
+}
+// هر اعلان فعال در هر بار باز کردن لینک یک بار نشان داده می‌شود
+function queueNews() {
+  newsList().filter(n => n.active && !seenNews.has(n.id)).forEach(n => { seenNews.add(n.id); newsQueue.push(n); });
+  paintNews();
+}
+window.nextNews = () => { newsQueue.shift(); paintNews(); };
+
+function popupsTab() {
+  const e = newsList().find(n => n.id === editingNews) || { type: 'info', title: '', text: '' };
+  const rows = newsList().map(n => `<div class="ac-row"><b>${(NEWS_TYPES[n.type] || NEWS_TYPES.info)[0]} ${esc(n.title)}</b><small>${n.active ? 'در حال نمایش' : 'خاموش'}</small>
+    <span><button class="btn btn-secondary" onclick="newsAct('${n.id}','toggle')">${n.active ? 'خاموش کن' : 'نمایش بده'}</button> <button class="btn btn-secondary" onclick="newsAct('${n.id}','edit')">ویرایش</button> <button class="btn btn-secondary" onclick="newsAct('${n.id}','preview')">پیش‌نمایش</button> <button class="pn-del" onclick="newsAct('${n.id}','delete')">حذف</button></span></div>`).join('');
+  return `<div class="pn-section">
+    <div class="pn-box"><h4>✏️ متن اخطار پنجره‌ی ثبت‌نام</h4>
+      <textarea id="nwGate" class="form-control" rows="6">${esc(appData.settings.gateText || DEFAULT_GATE_TEXT)}</textarea>
+      <div class="pn-hint">عبارت {تعداد} با تعداد واحدها جایگزین می‌شود.</div>
+      <button class="btn btn-primary" onclick="saveGateText()">ذخیره‌ی متن</button></div>
+    <div class="pn-box"><h4>${editingNews ? 'ویرایش پاپ‌آپ' : '➕ پاپ‌آپ جدید'}</h4>
+      <select id="nwType" class="form-control">${Object.entries(NEWS_TYPES).map(([k, v]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}</select>
+      <input id="nwTitle" class="form-control" maxlength="80" placeholder="عنوان" value="${esc(e.title)}">
+      <textarea id="nwText" class="form-control" rows="4" maxlength="1000" placeholder="متن">${esc(e.text)}</textarea>
+      <button class="btn btn-success" onclick="saveNews()">${editingNews ? 'ذخیره‌ی تغییرات' : 'ساختن و نمایش به ساکنین'}</button></div>
+    <div class="pn-box"><h4>پاپ‌آپ‌های ساخته‌شده</h4>${rows || '<div class="pn-empty">هنوز پاپ‌آپی ساخته نشده است.</div>'}</div></div>`;
+}
+const commitNews = list => { appData.settings.popups = list; saveData(); renderPanel(); };
+window.saveGateText = () => {
+  if (!isAdmin) return;
+  appData.settings.gateText = document.getElementById('nwGate').value.trim(); saveData(); renderPanel();
+  toast('ذخیره شد', 'متن پنجره‌ی ثبت‌نام');
+};
+window.saveNews = () => {
+  if (!isAdmin) return;
+  const [type, title, text] = ['nwType', 'nwTitle', 'nwText'].map(i => document.getElementById(i).value.trim());
+  if (!title || !text) return notify('warning', 'ناقص است', 'عنوان و متن را وارد کنید.');
+  const list = newsList(), old = list.find(n => n.id === editingNews);
+  if (old) Object.assign(old, { type, title, text });
+  else list.push({ id: newGen(), type, title, text, active: true });
+  editingNews = null; commitNews(list);
+};
+window.newsAct = async (id, act) => {
+  if (!isAdmin) return;
+  const list = newsList(), n = list.find(x => x.id === id);
+  if (act === 'edit') { editingNews = id; return renderPanel(); }
+  if (act === 'preview') { newsQueue = [n]; return paintNews(); }
+  if (act === 'toggle') { n.active = !n.active; return commitNews(list); }
+  if (!await showDialog({ type: 'warning', title: 'حذف پاپ‌آپ؟', message: n.title, confirmText: 'حذف', cancelText: 'انصراف' })) return;
+  if (editingNews === id) editingNews = null;
+  commitNews(list.filter(x => x.id !== id));
+};
+
+// ─── تب دسترسی ساکنین ───
+function accessTab() {
+  const rows = appData.people.map(p => {
+    const a = accessMap[p.phone] || {}, ok = p.gen && a.approved === p.gen;
+    const state = !p.phone ? 'شماره ثبت نشده' : !a.lastSeen ? 'هنوز وارد نشده' : ok || appData.settings.needApproval === false ? 'فعال' : 'منتظر تأیید شما';
+    return `<div class="ac-row"><b>${esc(p.name)}</b>
+      <input class="form-control" type="tel" dir="ltr" placeholder="09…" value="${esc(p.phone || '')}" onchange="acPhone('${p.id}', this.value)">
+      <small>${a.name ? 'ثبت‌نام: ' + esc(a.name) + ' · ' : ''}${state}${a.lastSeen ? ' · آخرین ورود: ' + new Date(a.lastSeen).toLocaleString('fa-IR') : ''}</small>
+      <span>${a.lastSeen && !ok ? `<button class="btn btn-success" onclick="acApprove('${p.id}')">تأیید</button>` : ''}
+      ${p.phone ? `<button class="pn-del" onclick="acReset('${p.id}')">رمز جدید</button>` : ''}</span></div>`;
+  }).join('');
+  return `<div class="pn-section"><div class="pn-box"><h4>🔑 دسترسی ساکنین</h4>
+    <div class="pn-flex"><span>قبل از دیدن حساب، تأیید من لازم باشد</span><label class="pn-switch"><input type="checkbox" ${appData.settings.needApproval !== false ? 'checked' : ''} onchange="pnSetting('needApproval', this.checked); renderPanel()"><span></span></label></div>
+    ${rows}</div></div>`;
+}
+const newGen = () => Date.now().toString(36);
+window.acPhone = function(id, value) {
+  if (!isAdmin) return;
+  const p = appData.people.find(x => x.id === id), phone = normPhone(value);
+  if (value.trim() && !validPhone(phone)) { notify('warning', 'شماره نادرست است', 'شماره باید ۱۱ رقم و با ۰۹ شروع شود.'); return renderPanel(); }
+  if (phone && appData.people.some(x => x.id !== id && x.phone === phone)) { notify('warning', 'شماره تکراری است', 'این شماره برای واحد دیگری ثبت شده است.'); return renderPanel(); }
+  if (p.phone) remove(ref(window.db, 'apartment/access/' + p.phone));
+  if (phone) { p.phone = phone; p.gen = newGen(); } else { delete p.phone; delete p.gen; }
+  saveData(); renderPanel();
+};
+window.acApprove = function(id) {
+  if (!isAdmin) return;
+  const p = appData.people.find(x => x.id === id);
+  update(ref(window.db, 'apartment/access/' + p.phone), { approved: p.gen });
+};
+window.acReset = async function(id) {
+  const p = appData.people.find(x => x.id === id);
+  if (!isAdmin || !await showDialog({ type: 'warning', title: `رمز جدید برای «${p.name}»؟`, message: 'رمز و ورود قبلی باطل می‌شود.', confirmText: 'بساز', cancelText: 'انصراف' })) return;
+  const gen = newGen(), code = newCode(), name = accessMap[p.phone]?.name || p.name;
+  try {
+    await createUnitAccount(`${p.phone}.${gen}${UNIT_DOMAIN}`, code);
+    await set(ref(window.db, 'apartment/access/' + p.phone), { approved: gen, name });
+  } catch (e) {
+    console.error(e);
+    return notify('warning', 'رمز ساخته نشد', 'اینترنت و تنظیمات Firebase را بررسی کنید. رمز قبلی تغییری نکرد.');
+  }
+  p.gen = gen; saveData(); renderPanel();
+  showCode('رمز جدید', code, `برای شماره‌ی ${p.phone} بفرستید. ساکن «قبلاً رمز دارم» را بزند. این رمز دوباره نمایش داده نمی‌شود.`);
+};
 
 function saveData() {
   if (!window.db || !isAdmin) return; // نوشتن فقط برای مدیر
@@ -823,7 +1038,7 @@ window.confirmDeleteColumn = function() {
 
 // ═══════════ پنل مدیریت ═══════════
 let panelTab = 'people';
-const PANEL_TABS = [['people','👥 ساکنین'],['cols','🧾 هزینه‌ها و ستون‌ها'],['credit','💳 اعتبار ساکنین'],['rates','💰 نرخ ویژه'],['cell','✏️ ویرایش خانه‌ها'],['settings','⚙️ تنظیمات']];
+const PANEL_TABS = [['people','👥 ساکنین'],['cols','🧾 هزینه‌ها و ستون‌ها'],['credit','💳 اعتبار ساکنین'],['rates','💰 نرخ ویژه'],['cell','✏️ ویرایش خانه‌ها'],['settings','⚙️ تنظیمات'],['access','🔑 دسترسی ساکنین'],['popups','📢 اعلان‌ها']];
 let panelPid = null, panelReturn = null;
 window.openAdminPanelFor = function(tab, pid) { panelTab = tab; panelPid = pid; creditPerson = pid; panelReturn = pid; openAdminPanel({ focus: true }); }
 window.openAdminPanel = function(opts) {
@@ -882,6 +1097,8 @@ function renderPanel() {
   } else if (panelTab === 'cols') { body = colsTab();
   } else if (panelTab === 'credit') { body = creditsTab();
   } else if (panelTab === 'settings') { body = settingsTab();
+  } else if (panelTab === 'access') { body = accessTab();
+  } else if (panelTab === 'popups') { body = popupsTab();
   } else {
     body = `<div class="pn-section"><div class="pn-box"><h4>✏️ ویرایش مبلغ هر خانه‌ی جدول</h4>
       <div class="form-group"><label>ساکن:</label><select id="pnCellPerson" class="form-control" onchange="fillCell()">${personOpts(panelPid)}</select></div>
@@ -1676,6 +1893,8 @@ else window.addEventListener('firebaseReady', initApp, { once: true });
 // ═══════════ منوی همبرگری مدیر ═══════════
 const icon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const IC = {
+  popups: 'M3 11v2a1 1 0 0 0 1 1h3l8 5V5L7 10H4a1 1 0 0 0-1 1M19 9a4 4 0 0 1 0 6',
+  access: 'M15 7a4 4 0 1 1-4 4L3 19v2h4v-2h2v-2h2l2-2',
   unit: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M19 8v6M22 11h-6',
   month: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 2v4M8 2v4M3 10h18M12 13v5M9.5 15.5h5',
   column: 'M4 4h6v16H4zM17 8v8M13 12h8',
@@ -1692,7 +1911,7 @@ const IC = {
   reset: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'
 };
-const TAB_HINTS = { people: 'نام، نقش و مالک هر واحد', cols: 'افزودن، حذف و ترتیب ستون‌ها', credit: 'واریز، کسر و برگشت وجه', rates: 'شارژ متفاوت برای هر ساکن', cell: 'مبلغ و توضیح هر خانه', settings: 'عنوان‌ها، متن‌ها و نکات' };
+const TAB_HINTS = { people: 'نام، نقش و مالک هر واحد', cols: 'افزودن، حذف و ترتیب ستون‌ها', credit: 'واریز، کسر و برگشت وجه', rates: 'شارژ متفاوت برای هر ساکن', cell: 'مبلغ و توضیح هر خانه', settings: 'عنوان‌ها، متن‌ها و نکات', access: 'شماره‌ها، تأیید و آخرین ورود', popups: 'اخطار، مراسم و یادبود' };
 const TOGGLES = [['showOwnerTable','جدول مالکین'], ['showCredit','اعتبار و کسرها در نکات'], ['showTotalCol','ستون جمع کل'], ['creditOnTrash','دکمه‌ی سطل از اعتبار کم کند']];
 
 const drawer = () => document.getElementById('adminDrawer');

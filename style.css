@@ -593,3 +593,26 @@ table.nt td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
   table.nt td small { font-size: 6.8pt; margin-right: 0; }
   table.nt .ni { display: none; }
 }
+
+/* ورود ساکنین */
+.unit-gate { position: fixed; inset: 0; z-index: 950; overflow-y: auto; display: flex; padding: 16px; background: #1e1b4b; }
+.gate-card { margin: auto; width: min(380px, 100%); background: #fff; border-radius: 18px; padding: 24px; text-align: center; border-top: 5px solid #fbbf24; }
+.gate-card p { font-size: 10pt; margin: 10px 0 14px; }
+#gateForm, .gate-tabs { display: flex; gap: 8px; }
+#gateForm { flex-direction: column; }
+.gate-tabs button { flex: 1; font-family: inherit; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: pointer; }
+.gate-tabs button.on { background: #eef2ff; border-color: var(--primary); font-weight: 700; }
+.gate-warn { font-size: 9pt; background: #fef3c7; color: #92400e; border-radius: 10px; padding: 9px; }
+.gate-admin { margin-top: 14px; border: 0; background: none; color: var(--text-muted); font-family: inherit; cursor: pointer; }
+.ac-row { display: grid; grid-template-columns: 1fr 150px; gap: 6px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+
+.gate-warn { white-space: pre-line; }
+.pn-box textarea.form-control, #nwType, #nwTitle { margin-bottom: 8px; }
+.news-pop { position: fixed; inset: 0; z-index: 1090; display: flex; overflow-y: auto; padding: 16px; background: rgba(15,23,42,.65); }
+.news-card { margin: auto; width: min(400px, 100%); background: #fff; color: #1e293b; border-radius: 18px; border-top: 6px solid var(--primary); padding: 22px; text-align: center; }
+.news-card p { white-space: pre-line; overflow-wrap: anywhere; margin: 12px 0 18px; line-height: 2; }
+.news-icon { font-size: 34pt; }
+.news-pop[data-type="warning"] .news-card { border-top-color: #dc2626; }
+.news-pop[data-type="event"] .news-card { border-top-color: #f59e0b; }
+.news-pop[data-type="memorial"] .news-card { background: #111827; color: #f9fafb; border: 1px solid #d4af37; border-top-width: 6px; }
+@media print { .news-pop { display: none !important; } }

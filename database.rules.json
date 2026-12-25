@@ -1,6 +1,27 @@
 {
   "rules": {
-    ".read": true,
-    ".write": "auth != null && auth.token.email === 'amirarjang2@gmail.com'"
+    "apartment": {
+      ".read": "auth != null && auth.token.email === 'amirarjang2@gmail.com'",
+      ".write": "auth != null && auth.token.email === 'amirarjang2@gmail.com'",
+      "login": {
+        "$phone": {
+          ".read": true
+        }
+      },
+      "config": {
+        ".read": true
+      },
+      "views": {
+        "$phone": {
+          ".read": "(auth != null && auth.token.email === $phone + '.' + root.child('apartment/login/' + $phone + '/gen').val() + '@units.mehr7.app') && (root.child('apartment/config/open').val() === true || root.child('apartment/access/' + $phone + '/approved').val() === root.child('apartment/login/' + $phone + '/gen').val())"
+        }
+      },
+      "access": {
+        "$phone": {
+          ".read": "(auth != null && auth.token.email === $phone + '.' + root.child('apartment/login/' + $phone + '/gen').val() + '@units.mehr7.app')",
+          ".write": "(auth != null && auth.token.email === $phone + '.' + root.child('apartment/login/' + $phone + '/gen').val() + '@units.mehr7.app') && newData.child('approved').val() === data.child('approved').val()"
+        }
+      }
+    }
   }
 }

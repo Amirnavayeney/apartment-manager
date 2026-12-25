@@ -79,6 +79,30 @@
 
   </div>
 
+  <div id="unitGate" class="unit-gate" hidden>
+    <div class="gate-card">
+      <h3>🏢 حساب واحد من</h3>
+      <div id="gateWarn" class="gate-warn"></div>
+      <p id="gateMsg" role="status"></p>
+      <div id="gateForm">
+        <div id="gateTabs" class="gate-tabs"><button data-mode="register" onclick="gateMode('register')">اولین ورود</button><button data-mode="login" onclick="gateMode('login')">قبلاً رمز دارم</button></div>
+        <input id="gateName" class="form-control" placeholder="نام" autocomplete="given-name">
+        <input id="gateFamily" class="form-control" placeholder="نام خانوادگی" autocomplete="family-name">
+        <input id="gatePhone" class="form-control" type="tel" dir="ltr" placeholder="شماره موبایل" autocomplete="username">
+        <input id="gatePass" class="form-control" type="password" dir="ltr" placeholder="رمز" inputmode="numeric">
+        <button id="gateSubmit" class="btn btn-primary" onclick="gateSubmit()"></button>
+      </div>
+      <button class="gate-admin" onclick="toggleAdminMode()">ورود مدیر</button>
+    </div>
+  </div>
+
+  <div id="newsPop" class="news-pop" hidden>
+    <div class="news-card" role="alertdialog" aria-labelledby="newsTitle" aria-describedby="newsText">
+      <div id="newsIcon" class="news-icon"></div><h3 id="newsTitle"></h3><p id="newsText"></p>
+      <button class="btn btn-primary" onclick="nextNews()">متوجه شدم</button>
+    </div>
+  </div>
+
   <div id="drawerShade" class="drawer-shade" onclick="closeDrawer()"></div>
   <aside id="adminDrawer" class="drawer" role="dialog" aria-modal="true" aria-label="منوی مدیر" inert>
     <div class="dw-head">
