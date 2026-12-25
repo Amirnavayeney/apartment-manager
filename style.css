@@ -617,7 +617,6 @@ table.nt td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 .news-pop[data-type="memorial"] .news-card { background: #111827; color: #f9fafb; border: 1px solid #d4af37; border-top-width: 6px; }
 @media print { .news-pop { display: none !important; } }
 
-.my-card-btn { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 800; box-shadow: 0 8px 24px rgba(30,27,75,.4); }
 .news-card { animation: news-in .5s cubic-bezier(.2,1.4,.4,1) both; }
 .news-pop[data-type="warning"] .news-card { animation: news-in .5s cubic-bezier(.2,1.4,.4,1) both, news-shake .5s .5s; }
 .news-pop[data-type="warning"] .news-icon { animation: news-pulse 1s ease-in-out infinite; }
@@ -625,5 +624,8 @@ table.nt td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 @keyframes news-shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
 @keyframes news-pulse { 50% { transform: scale(1.25); } }
 @media (prefers-reduced-motion: reduce) { .news-card, .news-pop[data-type="warning"] .news-card, .news-icon { animation: none !important; } }
-@media print { .my-card-btn { display: none !important; } }
-body.print-fit .my-card-btn { display: none !important; }
+
+/* ساکن فقط کارت واحد خودش را می‌بیند */
+body.booting .app-container, body.resident .app-container { display: none !important; }
+body.resident:not(.print-unit) { background: #1e1b4b; min-height: 100vh; }
+body.resident [onclick="closeUnitCard()"] { display: none !important; }

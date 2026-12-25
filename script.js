@@ -222,7 +222,8 @@ const gateMsg = t => { document.getElementById('gateMsg').textContent = t; };
 
 function initApp() {
   onAuthStateChanged(window.auth, (user) => {
-    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); cardShown = false; document.getElementById('myCardBtn').hidden = true;
+    subs.forEach(off => off()); subs = []; appData = {}; accessMap = {}; newsQueue = []; seenNews.clear(); cardShown = false;
+    document.body.classList.remove('booting', 'resident');
     if (unitPid) closeUnitCard(); document.getElementById('newsPop').hidden = true;
     const email = user?.email || '';
     if (email === ADMIN_EMAIL) { gate(false); setAdminUI(true); startAdmin(); return; }
@@ -259,6 +260,7 @@ function startResident(email) {
   const [phone, gen] = email.slice(0, -UNIT_DOMAIN.length).split('.');
   let approved = null, open = false, viewOff = null;
   localStorageSet();
+  document.body.classList.add('resident');
   document.getElementById('adminToggleBtn').hidden = true;
   const wait = () => { gate(true); document.getElementById('gateForm').hidden = true; gateMsg('ثبت‌نام شما انجام شد. بعد از تأیید مدیر، حساب واحدتان همین‌جا نمایش داده می‌شود.'); };
   const sync = () => {
@@ -269,7 +271,6 @@ function startResident(email) {
       const badge = document.getElementById('modeBadge');
       badge.innerText = 'حساب واحد شما';
       render();
-      document.getElementById('myCardBtn').hidden = false;
       if (!cardShown) { cardShown = true; openMyCard(); }
       else if (unitPid) renderUnitCard(true);
       queueNews();
@@ -1866,7 +1867,7 @@ function showImagePreview(blob, fname) {
   requestAnimationFrame(() => ov.classList.add('active'));
 }
 
-window.closeUnitCard = function() { unitPid = null; document.getElementById('unitOverlay')?.classList.remove('active'); }
+window.closeUnitCard = function() { if (document.body.classList.contains('resident')) return; unitPid = null; document.getElementById('unitOverlay')?.classList.remove('active'); }
 window.unitStep = function(d) {
   const i = appData.people.findIndex(p => p.id === unitPid); if (i < 0) return;
   const n = appData.people[(i + d + appData.people.length) % appData.people.length];
